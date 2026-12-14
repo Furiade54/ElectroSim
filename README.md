@@ -36,6 +36,13 @@ El servidor de desarrollo escucha en toda la red local (`host: true`) en el puer
 
 El botón **Guardados** de la barra superior abre el gestor de simulaciones. Allí puedes guardar el circuito actual con un nombre, abrir una simulación guardada o eliminarla. Los datos se almacenan en **IndexedDB** (base `electrosim`, almacén `simulations`) y el circuito (componentes y cables) se serializa como **JSON**; todo queda en el navegador, sin enviar nada a un servidor.
 
+## PWA
+
+La app se puede instalar y usar sin conexión. Incluye un **manifest** (`public/manifest.webmanifest`) con iconos normales y maskable, metadatos para iOS y un **service worker** (`public/sw.js`) que cachea el shell y los recursos estáticos. El service worker se registra automáticamente **solo en la build de producción**.
+
+- Para probarla o instalarla: `npm run build`, luego `npm run preview` y abre `http://localhost:52566`; usa la opción **Instalar aplicación** del navegador.
+- El service worker necesita un contexto seguro: funciona en `localhost` o por **HTTPS**. Abierta por `http://<IP-de-la-red>:52566` (LAN sin TLS) no se registra, aunque la app sigue funcionando con normalidad.
+
 ## Interfaz
 
 - **Barra superior:** nombre del proyecto, indicador de estado, gestor de **simulaciones guardadas** y botones PLAY / STOP.
