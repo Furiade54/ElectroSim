@@ -46,7 +46,7 @@ La app se puede instalar y usar sin conexión. Incluye un **manifest** (`public/
 ## Interfaz
 
 - **Barra superior:** nombre del proyecto, indicador de estado, gestor de **simulaciones guardadas** y botones PLAY / STOP.
-- **Panel izquierdo:** biblioteca con buscador por nombre y pila (9 V por defecto), fuente de poder (12 V y 1 A por defecto), resistencia (1 kΩ por defecto), potenciómetro (10 kΩ por defecto), capacitor (100 µF por defecto), zumbador (1 kΩ interno por defecto), LED, transistor NPN, interruptor y vaso de agua.
+- **Panel izquierdo:** biblioteca con buscador por nombre y batería (9 V por defecto), fuente de poder (12 V y 1 A por defecto), resistencia (1 kΩ por defecto), potenciómetro (10 kΩ por defecto), capacitor (100 µF por defecto), zumbador (1 kΩ interno por defecto), LED, transistor NPN, interruptor y vaso de agua.
 - **Área central:** lienzo con cuadrícula, controles de zoom y estado vacío.
 - **Panel derecho:** propiedades del componente seleccionado.
 - **Panel inferior:** dos pestañas: **Consola** con los mensajes de simulación y **Conexiones** con la lista de cables activos y los terminales que unen.
@@ -67,7 +67,7 @@ PLAY analiza el circuito, valida las conexiones y enciende el LED si el circuito
 - Seleccionar un cable muestra sus extremos en Propiedades y permite cambiar su color.
 - Doble clic sobre una resistencia para editar su valor; se admiten formatos como `1000`, `1k`, `4,7k` o `220Ω`. El valor por defecto es 1 kΩ.
 - La resistencia dibuja sus **bandas de color** según el valor y la tolerancia elegida. En Propiedades se puede seleccionar la tolerancia entre ±1 %, ±2 %, ±5 % y ±10 %.
-- Doble clic sobre la pila para editar su voltaje; se admiten formatos como `9`, `4,5`, `12V`. El valor por defecto es 9 V.
+- Doble clic sobre la batería para editar su voltaje; se admiten formatos como `9`, `4,5`, `12V`. El valor por defecto es 9 V.
 - La fuente de poder permite ajustar el voltaje y el límite de corriente con doble clic sobre cada valor; se admiten formatos como `12V` o `500mA`. Por defecto entrega 12 V con un límite de 1 A.
 - El transistor NPN tiene tres terminales: base (`B`), colector (`C`) y emisor (`E`). Puede orientarse con **Espejo** y **Rotar 90°** como el resto de componentes.
 - El interruptor es un control **ON/OFF** visual y empieza abierto (OFF). Al cambiarlo se comporta como un cable (ON) o interrumpe el paso de corriente (OFF). Si la simulación está en marcha, el cambio se aplica **en vivo**, sin necesidad de volver a pulsar PLAY.
@@ -82,7 +82,7 @@ PLAY analiza el circuito, valida las conexiones y enciende el LED si el circuito
 
 | Componente | Pin izquierdo | Pin derecho |
 | --- | --- | --- |
-| Pila | `+` Positivo | `−` Negativo |
+| Batería | `+` Positivo | `−` Negativo |
 | Fuente de poder | `+` Positivo | `−` Negativo |
 | Resistencia | `1` Terminal 1 | `2` Terminal 2 |
 | LED | `A` Ánodo | `K` Cátodo |
@@ -102,7 +102,7 @@ Los pines se muestran como puntos en los laterales de cada componente y el panel
 
 El motor DC simplificado ([dc-simulator.ts](src/simulation/analog/dc-simulator.ts)) une los pines conectados por cables en nodos eléctricos y comprueba la topología resultante:
 
-- Que exista una fuente de alimentación (pila o fuente de poder) y un LED. En un circuito en serie se admite un elemento resistivo (resistencia, vaso de agua o potenciómetro); con un transistor NPN se admiten hasta dos (base y colector).
+- Que exista una fuente de alimentación (batería o fuente de poder) y un LED. En un circuito en serie se admite un elemento resistivo (resistencia, vaso de agua o potenciómetro); con un transistor NPN se admiten hasta dos (base y colector).
 - Que el circuito esté cerrado; si hay un interruptor abierto, la consola lo indica y no circula corriente, pero la simulación **sigue activa** para que puedas cerrarlo y ver el efecto al instante.
 - Que no haya un **capacitor en serie**: en corriente continua se carga y después se comporta como un circuito abierto, por lo que el LED permanece apagado y la consola lo explica. Un capacitor conectado en paralelo no afecta al circuito en serie.
 - Que no haya un cortocircuito directo entre el positivo y el negativo de la fuente.

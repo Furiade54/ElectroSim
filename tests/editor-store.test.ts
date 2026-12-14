@@ -4,8 +4,8 @@ import { useEditorStore } from '../src/store/editor-store';
 
 function buildSeriesCircuit() {
   const store = useEditorStore.getState();
-  store.addComponent('BATTERY_9V', { x: 0, y: 0 });
-  store.addComponent('RESISTOR_1K', { x: 200, y: 0 });
+  store.addComponent('BATTERY', { x: 0, y: 0 });
+  store.addComponent('RESISTOR', { x: 200, y: 0 });
   store.addComponent('LED', { x: 400, y: 0 });
 
   const [battery, resistor, led] = useEditorStore.getState().nodes;
@@ -87,8 +87,8 @@ describe('editor store', () => {
 
   it('detecta la polaridad invertida del LED', () => {
     const store = useEditorStore.getState();
-    store.addComponent('BATTERY_9V', { x: 0, y: 0 });
-    store.addComponent('RESISTOR_1K', { x: 200, y: 0 });
+    store.addComponent('BATTERY', { x: 0, y: 0 });
+    store.addComponent('RESISTOR', { x: 200, y: 0 });
     store.addComponent('LED', { x: 400, y: 0 });
 
     const [battery, resistor, led] = useEditorStore.getState().nodes;
@@ -123,7 +123,7 @@ describe('editor store', () => {
 
   it('detecta la falta de resistencia limitadora', () => {
     const store = useEditorStore.getState();
-    store.addComponent('BATTERY_9V', { x: 0, y: 0 });
+    store.addComponent('BATTERY', { x: 0, y: 0 });
     store.addComponent('LED', { x: 200, y: 0 });
 
     const [battery, led] = useEditorStore.getState().nodes;
@@ -156,7 +156,7 @@ describe('editor store', () => {
 
     const resistor = useEditorStore
       .getState()
-      .nodes.find((node) => node.data.kind === 'RESISTOR_1K');
+      .nodes.find((node) => node.data.kind === 'RESISTOR');
     expect(resistor).toBeDefined();
 
     useEditorStore.getState().setResistance(resistor!.id, 2200);
@@ -201,7 +201,7 @@ describe('editor store', () => {
   });
 
   it('genera identificadores únicos para cada componente', () => {
-    useEditorStore.getState().addComponent('BATTERY_9V', { x: 0, y: 0 });
+    useEditorStore.getState().addComponent('BATTERY', { x: 0, y: 0 });
     useEditorStore.getState().addComponent('LED', { x: 0, y: 0 });
 
     const [first, second] = useEditorStore.getState().nodes;
@@ -223,7 +223,7 @@ describe('editor store', () => {
 
   it('conecta dos terminales con un cable', () => {
     const store = useEditorStore.getState();
-    store.addComponent('BATTERY_9V', { x: 0, y: 0 });
+    store.addComponent('BATTERY', { x: 0, y: 0 });
     store.addComponent('LED', { x: 200, y: 0 });
 
     const [battery, led] = useEditorStore.getState().nodes;
@@ -248,9 +248,9 @@ describe('editor store', () => {
 
   it('permite varios cables en un mismo terminal', () => {
     const store = useEditorStore.getState();
-    store.addComponent('BATTERY_9V', { x: 0, y: 0 });
+    store.addComponent('BATTERY', { x: 0, y: 0 });
     store.addComponent('LED', { x: 200, y: 0 });
-    store.addComponent('RESISTOR_1K', { x: 400, y: 0 });
+    store.addComponent('RESISTOR', { x: 400, y: 0 });
 
     const [battery, led, resistor] = useEditorStore.getState().nodes;
     useEditorStore.getState().onConnect({
@@ -314,9 +314,9 @@ describe('editor store', () => {
 
   it('abre y cierra el interruptor en vivo sin detener la simulación', () => {
     const store = useEditorStore.getState();
-    store.addComponent('BATTERY_9V', { x: 0, y: 0 });
+    store.addComponent('BATTERY', { x: 0, y: 0 });
     store.addComponent('SWITCH', { x: 200, y: 0 });
-    store.addComponent('RESISTOR_1K', { x: 400, y: 0 });
+    store.addComponent('RESISTOR', { x: 400, y: 0 });
     store.addComponent('LED', { x: 600, y: 0 });
 
     const [battery, interruptor, resistor, led] = useEditorStore.getState().nodes;
@@ -415,7 +415,7 @@ describe('editor store', () => {
   });
 
   it('permite cambiar el voltaje de la pila', () => {
-    useEditorStore.getState().addComponent('BATTERY_9V', { x: 0, y: 0 });
+    useEditorStore.getState().addComponent('BATTERY', { x: 0, y: 0 });
     const [battery] = useEditorStore.getState().nodes;
 
     useEditorStore.getState().setVoltage(battery.id, 12);
@@ -465,6 +465,74 @@ describe('editor store', () => {
       useEditorStore.getState().rotateComponent(led.id);
     }
     expect(useEditorStore.getState().nodes[0].data.rotation).toBe(0);
+  });
+
+  it('no pega nada si no se copió ningún componente', () => {
+    useEditorStore.getState().pasteNodes();
+    expect(useEditorStore.getState().nodes).toHaveLength(0);
+  });
+
+  it('copia y pega el componente seleccionado con un nuevo identificador y desplazado', () => {
+    useEditorStore.getState().addComponent('LED', { x: 100, y: 80 });
+    const original = useEditorStore.getState().nodes[0];
+    useEditorStore.setState({
+      nodes: [{ ...original, selected: true, data: { ...original.data, ledColor: 'blue' } }],
+    });
+
+    expect(useEditorStore.getState().copySelectedNodes()).toBe(true);
+    useEditorStore.getState().pasteNodes();
+
+    const state = useEditorStore.getState();
+    expect(state.nodes).toHaveLength(2);
+    const pasted = state.nodes.find((node) => node.id !== original.id);
+    expect(pasted).toBeDefined();
+    expect(pasted?.id).not.toBe(original.id);
+    expect(pasted?.data).toEqual({ kind: 'LED', ledColor: 'blue' });
+    expect(pasted?.position).toEqual({ x: 140, y: 120 });
+    expect(pasted?.selected).toBe(true);
+    expect(state.nodes.find((node) => node.id === original.id)?.selected).toBe(false);
+    expect(state.messages.at(-1)?.message).toContain('pegado');
+  });
+
+  it('limpia el lienzo eliminando componentes, cables y deteniendo la simulación', () => {
+    buildSeriesCircuit();
+    useEditorStore.getState().startSimulation();
+
+    useEditorStore.getState().clearCircuit();
+
+    const state = useEditorStore.getState();
+    expect(state.nodes).toHaveLength(0);
+    expect(state.edges).toHaveLength(0);
+    expect(state.simulation).toBeNull();
+    expect(state.status).toBe('idle');
+    expect(state.messages.at(-1)?.level).toBe('warning');
+  });
+
+  it('selecciona un componente sin detener la simulación', () => {
+    buildSeriesCircuit();
+    useEditorStore.getState().startSimulation();
+    const [battery, resistor] = useEditorStore.getState().nodes;
+
+    useEditorStore.setState({
+      nodes: useEditorStore
+        .getState()
+        .nodes.map((node) => ({ ...node, selected: node.id === battery.id })),
+    });
+    useEditorStore.getState().selectNode(resistor.id);
+
+    const state = useEditorStore.getState();
+    expect(state.nodes.find((node) => node.id === resistor.id)?.selected).toBe(true);
+    expect(state.nodes.find((node) => node.id === battery.id)?.selected).toBe(false);
+    expect(state.status).toBe('running');
+  });
+
+  it('permite al usuario nombrar el proyecto', () => {
+    useEditorStore.setState({ projectName: '' });
+
+    expect(useEditorStore.getState().projectName).toBe('');
+
+    useEditorStore.getState().setProjectName('Mi amplificador');
+    expect(useEditorStore.getState().projectName).toBe('Mi amplificador');
   });
 
   it('permite limpiar la consola', () => {

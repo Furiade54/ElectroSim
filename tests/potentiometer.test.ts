@@ -27,7 +27,7 @@ function potentiometerCircuit(
 ) {
   return {
     nodes: [
-      component('source', 'BATTERY_9V'),
+      component('source', 'BATTERY'),
       component('pot', 'POTENTIOMETER', {
         resistance: options.resistance ?? 10_000,
         position: options.position ?? 0.4,
@@ -116,8 +116,8 @@ describe('potenciómetro', () => {
   it('ignora los potenciómetros sin conectar en un circuito con resistencia', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
-        component('resistor', 'RESISTOR_1K'),
+        component('source', 'BATTERY'),
+        component('resistor', 'RESISTOR'),
         component('led', 'LED'),
         component('spare', 'POTENTIOMETER'),
       ],
@@ -135,10 +135,10 @@ describe('potenciómetro', () => {
   it('puede usarse como resistencia de colector de un transistor', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('transistor', 'NPN_TRANSISTOR'),
         component('led', 'LED'),
-        component('rb', 'RESISTOR_1K', { resistance: 10_000 }),
+        component('rb', 'RESISTOR', { resistance: 10_000 }),
         component('pot', 'POTENTIOMETER', { position: 0.5 }),
       ],
       edges: [

@@ -118,8 +118,8 @@ export function findLedColor(color: LedColor | undefined): LedColorDefinition {
 
 export const COMPONENT_CATALOG: ComponentDefinition[] = [
   {
-    kind: 'BATTERY_9V',
-    name: 'Pila',
+    kind: 'BATTERY',
+    name: 'Batería',
     spec: 'Voltaje ajustable · terminales + y −',
     voltage: DEFAULT_BATTERY_VOLTAGE,
     pins: [
@@ -139,7 +139,7 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
     ],
   },
   {
-    kind: 'RESISTOR_1K',
+    kind: 'RESISTOR',
     name: 'Resistencia',
     spec: 'Valor ajustable · terminales 1 y 2',
     resistance: DEFAULT_RESISTANCE,
@@ -241,7 +241,7 @@ export function findPin(node: { data: { kind: ComponentKind } }, pinId: string |
   return COMPONENT_BY_KIND[node.data.kind].pins.find((pin) => pin.id === pinId);
 }
 
-/** Describe un terminal como "Componente · Pin", por ejemplo "Pila · Positivo". */
+/** Describe un terminal como "Componente · Pin", por ejemplo "Batería · Positivo". */
 export function describePin(node: CircuitNode, pinId: string | null | undefined): string {
   const definition = COMPONENT_BY_KIND[node.data.kind];
   if (!pinId) return definition.name;

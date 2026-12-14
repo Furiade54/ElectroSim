@@ -26,7 +26,7 @@ function supplyCircuit(voltage = 12, maxCurrent = 1) {
   return {
     nodes: [
       component('source', 'POWER_SUPPLY', { voltage, maxCurrent }),
-      component('resistor', 'RESISTOR_1K'),
+      component('resistor', 'RESISTOR'),
       component('led', 'LED'),
     ],
     edges: [
@@ -81,7 +81,7 @@ describe('fuente de poder', () => {
 
   it('rechaza circuitos con más de una fuente', () => {
     const circuit = supplyCircuit();
-    const nodes = [...circuit.nodes, component('battery', 'BATTERY_9V')];
+    const nodes = [...circuit.nodes, component('battery', 'BATTERY')];
     const result = simulateCircuit({ nodes, edges: circuit.edges });
 
     expect(result.ledOn).toBe(false);

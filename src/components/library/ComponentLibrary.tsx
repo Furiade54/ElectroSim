@@ -399,7 +399,7 @@ export function ComponentLibrary({
       {!compact && (
         <p className="border-t border-slate-800 p-3 text-[11px] leading-relaxed text-slate-600">
           Arrastra un componente al lienzo o tócalo para añadirlo. Doble clic sobre un valor
-          (resistencia, pila, fuente o agua) para cambiarlo y clic en el estado de un interruptor
+          (resistencia, batería, fuente o agua) para cambiarlo y clic en el estado de un interruptor
           para abrirlo o cerrarlo.
         </p>
       )}

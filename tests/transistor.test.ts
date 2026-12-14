@@ -25,11 +25,11 @@ function transistorCircuit(
   options: { baseResistance?: number; collectorResistance?: number; withoutBase?: boolean } = {},
 ) {
   const nodes = [
-    component('source', 'BATTERY_9V'),
+    component('source', 'BATTERY'),
     component('transistor', 'NPN_TRANSISTOR'),
     component('led', 'LED'),
-    component('rb', 'RESISTOR_1K', { resistance: options.baseResistance ?? 10_000 }),
-    component('rc', 'RESISTOR_1K', { resistance: options.collectorResistance ?? 470 }),
+    component('rb', 'RESISTOR', { resistance: options.baseResistance ?? 10_000 }),
+    component('rc', 'RESISTOR', { resistance: options.collectorResistance ?? 470 }),
   ];
 
   const edges: Edge[] = [
@@ -159,10 +159,10 @@ describe('transistor NPN', () => {
   it('advierte de corriente excesiva sin resistencia de colector', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('transistor', 'NPN_TRANSISTOR'),
         component('led', 'LED'),
-        component('rb', 'RESISTOR_1K', { resistance: 10_000 }),
+        component('rb', 'RESISTOR', { resistance: 10_000 }),
       ],
       edges: [
         wire('e1', 'source', 'positive', 'led', 'anode'),
@@ -187,10 +187,10 @@ describe('transistor NPN', () => {
   it('enciende el LED sin resistencia de colector si la base limita la corriente', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('transistor', 'NPN_TRANSISTOR'),
         component('led', 'LED'),
-        component('rb', 'RESISTOR_1K', { resistance: 100_000 }),
+        component('rb', 'RESISTOR', { resistance: 100_000 }),
       ],
       edges: [
         wire('e1', 'source', 'positive', 'led', 'anode'),
@@ -208,11 +208,11 @@ describe('transistor NPN', () => {
   function alarmCircuit(options: { cutWire?: boolean } = {}) {
     return {
       nodes: [
-        component('source', 'BATTERY_9V', { voltage: 3 }),
+        component('source', 'BATTERY', { voltage: 3 }),
         component('transistor', 'NPN_TRANSISTOR'),
         component('led', 'LED'),
-        component('rup', 'RESISTOR_1K', { resistance: 100_000 }),
-        component('rdown', 'RESISTOR_1K', { resistance: 10_000 }),
+        component('rup', 'RESISTOR', { resistance: 100_000 }),
+        component('rdown', 'RESISTOR', { resistance: 10_000 }),
       ],
       edges: [
         wire('e1', 'source', 'positive', 'led', 'anode'),
@@ -247,5 +247,48 @@ describe('transistor NPN', () => {
 
     expect(result.ledOn).toBe(true);
     expect(result.current).toBeCloseTo(100 * ((3 - 0.7) / 100_000), 6);
+  });
+
+  function switchAlarmCircuit(options: { cut?: boolean } = {}) {
+    return {
+      nodes: [
+        component('source', 'BATTERY', { voltage: 3.7 }),
+        component('transistor', 'NPN_TRANSISTOR'),
+        component('led', 'LED', { ledColor: 'blue' }),
+        component('rup', 'RESISTOR', { resistance: 100_000 }),
+        component('rdown', 'RESISTOR', { resistance: 10_000 }),
+        component('switch', 'SWITCH', { closed: !options.cut }),
+      ],
+      edges: [
+        wire('e1', 'source', 'positive', 'led', 'anode'),
+        wire('e2', 'led', 'cathode', 'transistor', 'collector'),
+        wire('e3', 'transistor', 'emitter', 'source', 'negative'),
+        wire('e4', 'source', 'positive', 'rup', 'terminal1'),
+        wire('e5', 'rup', 'terminal2', 'transistor', 'base'),
+        wire('e6', 'transistor', 'base', 'rdown', 'terminal1'),
+        wire('e7', 'rdown', 'terminal2', 'switch', 'terminal2'),
+        wire('e8', 'switch', 'terminal1', 'transistor', 'emitter'),
+      ],
+    };
+  }
+
+  it('alarma con el interruptor abierto aunque haya un interruptor en el divisor', () => {
+    const result = simulateCircuit(switchAlarmCircuit({ cut: true }));
+
+    expect(result.ledOn).toBe(true);
+    expect(result.active).toBe(true);
+    expect(result.current).toBeCloseTo(100 * ((3.7 - 0.7) / 100_000), 6);
+    expect(
+      result.diagnostics.some((diagnostic) => diagnostic.message.includes('interruptor abierto')),
+    ).toBe(false);
+  });
+
+  it('mantiene el LED apagado con el interruptor cerrado en el divisor', () => {
+    const result = simulateCircuit(switchAlarmCircuit());
+
+    expect(result.ledOn).toBe(false);
+    expect(
+      result.diagnostics.some((diagnostic) => diagnostic.message.includes('divisor de base')),
+    ).toBe(true);
   });
 });

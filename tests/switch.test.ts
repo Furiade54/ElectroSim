@@ -24,9 +24,9 @@ function wire(
 function switchCircuit(closed: boolean) {
   return {
     nodes: [
-      component('source', 'BATTERY_9V'),
+      component('source', 'BATTERY'),
       component('sw', 'SWITCH', { closed }),
-      component('resistor', 'RESISTOR_1K'),
+      component('resistor', 'RESISTOR'),
       component('led', 'LED'),
     ],
     edges: [

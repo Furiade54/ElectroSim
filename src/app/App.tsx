@@ -1,35 +1,45 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { MousePointer2, SlidersHorizontal, Terminal, X } from 'lucide-react';
+import { Braces, MousePointer2, SlidersHorizontal, Terminal, X } from 'lucide-react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { ComponentLibrary } from '../components/library/ComponentLibrary';
 import { CircuitCanvas } from '../components/editor/CircuitCanvas';
+import { JsonProjectEditor } from '../components/json/JsonProjectEditor';
 import { PropertiesPanel } from '../components/properties/PropertiesPanel';
 import { BottomPanel } from './layout/BottomPanel';
 import { TopBar } from './layout/TopBar';
+import { decodeProjectFromUrl } from '../storage/simulation-db';
+import { useEditorStore } from '../store/editor-store';
 
-type MobilePanel = 'properties' | 'console';
+type MobilePanel = 'properties' | 'console' | 'json';
 
 const MOBILE_PANEL_TITLES: Record<MobilePanel, string> = {
   properties: 'Propiedades',
   console: 'Consola y conexiones',
+  json: 'Editor JSON',
 };
 
 const MOBILE_QUERY = '(max-width: 767px), (pointer: coarse)';
+const WIDE_QUERY = '(min-width: 1280px)';
 
-function useIsMobile() {
-  const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia(MOBILE_QUERY).matches,
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia(query).matches,
   );
 
   useEffect(() => {
-    const query = window.matchMedia(MOBILE_QUERY);
-    const handleChange = (event: MediaQueryListEvent) => setIsMobile(event.matches);
-    query.addEventListener('change', handleChange);
-    return () => query.removeEventListener('change', handleChange);
-  }, []);
+    const mediaQuery = window.matchMedia(query);
+    const handleChange = (event: MediaQueryListEvent) => setMatches(event.matches);
+    setMatches(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, [query]);
 
-  return isMobile;
+  return matches;
+}
+
+function useIsMobile() {
+  return useMediaQuery(MOBILE_QUERY);
 }
 
 function MobileTab({
@@ -68,7 +78,26 @@ export function App() {
 
 function AppLayout() {
   const isMobile = useIsMobile();
+  const isWide = useMediaQuery(WIDE_QUERY);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel | null>(null);
+  const [jsonOpen, setJsonOpen] = useState(false);
+  const importProject = useEditorStore((state) => state.importProject);
+
+  // Carga un circuito recibido mediante un enlace compartido (#circuit=...).
+  useEffect(() => {
+    const prefix = '#circuit=';
+    if (!window.location.hash.startsWith(prefix)) return;
+
+    const snapshot = decodeProjectFromUrl(window.location.hash.slice(prefix.length));
+    if (!snapshot) return;
+
+    importProject(snapshot);
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${window.location.search}`,
+    );
+  }, [importProject]);
 
   if (isMobile) {
     return (
@@ -96,7 +125,8 @@ function AppLayout() {
                 </div>
                 <div className="min-h-0 flex-1 overflow-hidden">
                   {mobilePanel === 'properties' && <PropertiesPanel />}
-                  {mobilePanel === 'console' && <BottomPanel />}
+                  {mobilePanel === 'console' && <BottomPanel showJsonTab={false} />}
+                  {mobilePanel === 'json' && <JsonProjectEditor />}
                 </div>
               </div>
             )}
@@ -105,7 +135,7 @@ function AppLayout() {
 
         <nav
           aria-label="Paneles"
-          className="grid shrink-0 grid-cols-3 border-t border-slate-800 bg-slate-900/70 pb-[env(safe-area-inset-bottom)]"
+          className="grid shrink-0 grid-cols-4 border-t border-slate-800 bg-slate-900/70 pb-[env(safe-area-inset-bottom)]"
         >
           <MobileTab
             active={mobilePanel === null}
@@ -128,6 +158,13 @@ function AppLayout() {
           >
             <Terminal className="size-5" />
           </MobileTab>
+          <MobileTab
+            active={mobilePanel === 'json'}
+            label="JSON"
+            onClick={() => setMobilePanel('json')}
+          >
+            <Braces className="size-5" />
+          </MobileTab>
         </nav>
       </div>
     );
@@ -135,15 +172,42 @@ function AppLayout() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <TopBar />
+      <TopBar
+        jsonOpen={jsonOpen}
+        onToggleJson={isWide ? () => setJsonOpen((open) => !open) : undefined}
+      />
       <div className="flex min-h-0 flex-1">
         <ComponentLibrary />
-        <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-slate-950">
-          <CircuitCanvas />
+        <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-slate-950">
+          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+            <CircuitCanvas />
+          </div>
+          {jsonOpen && isWide && (
+            <aside className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-900/40 2xl:w-[28rem]">
+              <div className="flex h-9 shrink-0 items-center justify-between border-b border-slate-800 px-3">
+                <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <Braces className="size-3.5 text-emerald-400" />
+                  Editor JSON
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setJsonOpen(false)}
+                  aria-label="Cerrar editor JSON"
+                  title="Cerrar editor JSON"
+                  className="grid size-7 place-items-center rounded-md text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1">
+                <JsonProjectEditor />
+              </div>
+            </aside>
+          )}
         </main>
         <PropertiesPanel />
       </div>
-      <BottomPanel />
+      <BottomPanel showJsonTab={!isWide} />
     </div>
   );
 }

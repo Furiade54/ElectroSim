@@ -26,8 +26,8 @@ function wire(
 function capacitorCircuit() {
   return {
     nodes: [
-      component('source', 'BATTERY_9V'),
-      component('resistor', 'RESISTOR_1K'),
+      component('source', 'BATTERY'),
+      component('resistor', 'RESISTOR'),
       component('capacitor', 'CAPACITOR'),
       component('led', 'LED'),
     ],
@@ -56,8 +56,8 @@ describe('capacitor', () => {
   it('no impide un circuito válido si está en paralelo con la fuente', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
-        component('resistor', 'RESISTOR_1K'),
+        component('source', 'BATTERY'),
+        component('resistor', 'RESISTOR'),
         component('capacitor', 'CAPACITOR'),
         component('led', 'LED'),
       ],
@@ -77,8 +77,8 @@ describe('capacitor', () => {
   it('se ignora si no está conectado', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
-        component('resistor', 'RESISTOR_1K'),
+        component('source', 'BATTERY'),
+        component('resistor', 'RESISTOR'),
         component('led', 'LED'),
         component('spare', 'CAPACITOR'),
       ],
@@ -96,11 +96,11 @@ describe('capacitor', () => {
   it('advierte de que el capacitor bloquea el transistor', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('transistor', 'NPN_TRANSISTOR'),
         component('led', 'LED'),
-        component('rb', 'RESISTOR_1K', { resistance: 10_000 }),
-        component('rc', 'RESISTOR_1K', { resistance: 470 }),
+        component('rb', 'RESISTOR', { resistance: 10_000 }),
+        component('rc', 'RESISTOR', { resistance: 470 }),
         component('capacitor', 'CAPACITOR'),
       ],
       edges: [
@@ -123,7 +123,7 @@ describe('capacitor', () => {
   it('no bloquea el transistor si sus dos terminales están en el mismo nodo', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('transistor', 'NPN_TRANSISTOR'),
         component('led', 'LED'),
         component('capacitor', 'CAPACITOR'),
@@ -149,11 +149,11 @@ describe('capacitor', () => {
   it('no bloquea un transistor si está en paralelo con la fuente', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('transistor', 'NPN_TRANSISTOR'),
         component('led', 'LED'),
-        component('rb', 'RESISTOR_1K', { resistance: 10_000 }),
-        component('rc', 'RESISTOR_1K', { resistance: 470 }),
+        component('rb', 'RESISTOR', { resistance: 10_000 }),
+        component('rc', 'RESISTOR', { resistance: 470 }),
         component('capacitor', 'CAPACITOR'),
       ],
       edges: [

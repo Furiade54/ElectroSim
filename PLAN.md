@@ -63,7 +63,7 @@ La biblioteca inicial tendrá únicamente tres componentes.
 
 Pila de 9 V
 
-- Identificador: BATTERY_9V
+- Identificador: BATTERY
 - Nombre: Pila de 9 V
 - Voltaje: 9 V
 - Terminales: positivo y negativo.
@@ -71,7 +71,7 @@ Pila de 9 V
 
 Resistencia de 1 kΩ
 
-- Identificador: RESISTOR_1K
+- Identificador: RESISTOR
 - Nombre: Resistencia 1 kΩ
 - Resistencia: 1000 Ω.
 - Terminales: 2.

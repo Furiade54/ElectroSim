@@ -12,9 +12,9 @@ export interface ConsoleMessage {
 }
 
 export type ComponentKind =
-  | 'BATTERY_9V'
+  | 'BATTERY'
   | 'POWER_SUPPLY'
-  | 'RESISTOR_1K'
+  | 'RESISTOR'
   | 'LED'
   | 'NPN_TRANSISTOR'
   | 'SWITCH'
@@ -27,15 +27,15 @@ export type LedColor = 'red' | 'green' | 'amber' | 'blue' | 'white';
 
 export interface CircuitNodeData extends Record<string, unknown> {
   kind: ComponentKind;
-  /** Valor de la resistencia en ohmios. Se usa en RESISTOR_1K, WATER_GLASS, POTENTIOMETER y BUZZER. */
+  /** Valor de la resistencia en ohmios. Se usa en RESISTOR, WATER_GLASS, POTENTIOMETER y BUZZER. */
   resistance?: number;
   /** Posición del cursor del potenciómetro, de 0 a 1. Solo se usa en POTENTIOMETER. */
   position?: number;
   /** Capacitancia en faradios. Solo se usa en CAPACITOR. */
   capacitance?: number;
-  /** Tolerancia de la resistencia en porcentaje. Solo se usa en RESISTOR_1K. */
+  /** Tolerancia de la resistencia en porcentaje. Solo se usa en RESISTOR. */
   tolerance?: number;
-  /** Tensión de la fuente en voltios. Se usa en BATTERY_9V y POWER_SUPPLY. */
+  /** Tensión de la fuente en voltios. Se usa en BATTERY y POWER_SUPPLY. */
   voltage?: number;
   /** Límite de corriente de la fuente de poder, en amperios. Solo se usa en POWER_SUPPLY. */
   maxCurrent?: number;

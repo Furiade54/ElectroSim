@@ -147,7 +147,7 @@ function buildElectricalNodes(edges: Edge[], nodes: CircuitNode[]) {
 }
 
 /**
- * Busca un camino desde un pin de la pila hasta el otro.
+ * Busca un camino desde un pin de la batería hasta el otro.
  * `ledDirection` permite recorrer el LED en sentido inverso para distinguir
  * un circuito abierto de una polaridad equivocada.
  */
@@ -174,7 +174,7 @@ function findPath(
     const node = nodesById.get(nodeId);
     if (!node) return moves;
 
-    if (node.data.kind === 'RESISTOR_1K') {
+    if (node.data.kind === 'RESISTOR') {
       const other = pinId === 'terminal1' ? 'terminal2' : pinId === 'terminal2' ? 'terminal1' : null;
       if (other) moves.push({ pin: pinKey(nodeId, other), via: 'resistor' });
     }
@@ -242,9 +242,9 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
   );
 
   const sources = nodes.filter(
-    (node) => node.data.kind === 'BATTERY_9V' || node.data.kind === 'POWER_SUPPLY',
+    (node) => node.data.kind === 'BATTERY' || node.data.kind === 'POWER_SUPPLY',
   );
-  const resistors = nodes.filter((node) => node.data.kind === 'RESISTOR_1K');
+  const resistors = nodes.filter((node) => node.data.kind === 'RESISTOR');
   const waterGlasses = nodes.filter((node) => node.data.kind === 'WATER_GLASS');
   const potentiometers = nodes.filter((node) => node.data.kind === 'POTENTIOMETER');
   const capacitors = nodes.filter((node) => node.data.kind === 'CAPACITOR');
@@ -292,7 +292,7 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
   const [buzzer] = buzzers;
 
   const sourceDefinition = COMPONENT_BY_KIND[source.data.kind];
-  const sourceLabel = source.data.kind === 'POWER_SUPPLY' ? 'fuente' : 'pila';
+  const sourceLabel = source.data.kind === 'POWER_SUPPLY' ? 'fuente' : 'batería';
 
   const voltage = source.data.voltage ?? sourceDefinition.voltage ?? 0;
   const supplyLimit =
@@ -882,7 +882,7 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
       ]);
     }
 
-    const maxPower = COMPONENT_BY_KIND.RESISTOR_1K.maxPower ?? DEFAULT_RESISTOR_POWER;
+    const maxPower = COMPONENT_BY_KIND.RESISTOR.maxPower ?? DEFAULT_RESISTOR_POWER;
     const basePullDown = pairs.find((pair) => sameLink(pair.a, pair.b, base, negative));
 
     /*
@@ -939,7 +939,6 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
     if (reversedLed) return reversedPolarity();
 
     if (!collectorResistor) {
-      if (openSwitch) return switchOpenFailure();
       if (anode === positive && cathode === collector) {
         // Sin Rc, la corriente del LED queda limitada por la ganancia β del transistor.
         if (voltage <= forwardVoltage + VCE_SAT) {
@@ -988,6 +987,7 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
 
         return { ledOn: true, buzzerOn: false, active: true, current, flow, diagnostics };
       }
+      if (openSwitch) return switchOpenFailure();
       return fail([
         {
           level: 'error',
@@ -1118,7 +1118,7 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
       buzzerOn = current >= minBuzzerCurrent;
     } else {
       const resistorPower = current * current * elementResistance;
-      const maxPower = COMPONENT_BY_KIND.RESISTOR_1K.maxPower ?? DEFAULT_RESISTOR_POWER;
+      const maxPower = COMPONENT_BY_KIND.RESISTOR.maxPower ?? DEFAULT_RESISTOR_POWER;
       if (resistorPower > maxPower) {
         return fail([
           {

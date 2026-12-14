@@ -8,9 +8,9 @@ function component(id: string, kind: ComponentKind): CircuitNode {
 
 describe('descripción de conexiones', () => {
   it('describe los terminales de cada componente', () => {
-    expect(describePin(component('battery', 'BATTERY_9V'), 'positive')).toBe('Pila · Positivo');
-    expect(describePin(component('battery', 'BATTERY_9V'), 'negative')).toBe('Pila · Negativo');
-    expect(describePin(component('resistor', 'RESISTOR_1K'), 'terminal1')).toBe(
+    expect(describePin(component('battery', 'BATTERY'), 'positive')).toBe('Batería · Positivo');
+    expect(describePin(component('battery', 'BATTERY'), 'negative')).toBe('Batería · Negativo');
+    expect(describePin(component('resistor', 'RESISTOR'), 'terminal1')).toBe(
       'Resistencia · Terminal 1',
     );
     expect(describePin(component('led', 'LED'), 'cathode')).toBe('LED · Cátodo');

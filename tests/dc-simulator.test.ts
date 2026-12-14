@@ -31,7 +31,7 @@ function seriesCircuit(
 ) {
   const battery = component(
     'battery',
-    'BATTERY_9V',
+    'BATTERY',
     options.batteryVoltage ? { voltage: options.batteryVoltage } : {},
   );
   const led = component(
@@ -49,7 +49,7 @@ function seriesCircuit(
     : [];
 
   if (!options.withoutResistor) {
-    nodes.push(component('resistor', 'RESISTOR_1K'));
+    nodes.push(component('resistor', 'RESISTOR'));
     edges.push(
       wire('e1', 'battery', 'positive', 'resistor', 'terminal1'),
       wire('e2', 'resistor', 'terminal2', 'led', options.reverseLed ? 'cathode' : 'anode'),
@@ -173,8 +173,8 @@ describe('dc-simulator', () => {
 
   it('detecta un cortocircuito entre los terminales de la pila', () => {
     const nodes = [
-      component('battery', 'BATTERY_9V'),
-      component('resistor', 'RESISTOR_1K'),
+      component('battery', 'BATTERY'),
+      component('resistor', 'RESISTOR'),
       component('led', 'LED'),
     ];
     const result = simulateCircuit({
@@ -190,8 +190,8 @@ describe('dc-simulator', () => {
 
   it('detecta el LED puenteado por un cable', () => {
     const nodes = [
-      component('battery', 'BATTERY_9V'),
-      component('resistor', 'RESISTOR_1K'),
+      component('battery', 'BATTERY'),
+      component('resistor', 'RESISTOR'),
       component('led', 'LED'),
     ];
     const edges = [
@@ -210,8 +210,8 @@ describe('dc-simulator', () => {
 
   it('detecta el LED sin resistencia al puentear la resistencia', () => {
     const nodes = [
-      component('battery', 'BATTERY_9V'),
-      component('resistor', 'RESISTOR_1K'),
+      component('battery', 'BATTERY'),
+      component('resistor', 'RESISTOR'),
       component('led', 'LED'),
     ];
     const edges = [
@@ -231,8 +231,8 @@ describe('dc-simulator', () => {
   });
 
   it('detecta un circuito abierto', () => {
-    const battery = component('battery', 'BATTERY_9V');
-    const resistor = component('resistor', 'RESISTOR_1K');
+    const battery = component('battery', 'BATTERY');
+    const resistor = component('resistor', 'RESISTOR');
     const led = component('led', 'LED');
     const result = simulateCircuit({
       nodes: [battery, resistor, led],
@@ -246,7 +246,7 @@ describe('dc-simulator', () => {
   });
 
   it('exige la presencia de una fuente de alimentación', () => {
-    const resistor = component('resistor', 'RESISTOR_1K');
+    const resistor = component('resistor', 'RESISTOR');
     const led = component('led', 'LED');
     const result = simulateCircuit({ nodes: [resistor, led], edges: [] });
 
@@ -255,7 +255,7 @@ describe('dc-simulator', () => {
   });
 
   it('no advierte de daño en un LED directo si la pila no supera su tensión directa', () => {
-    const battery = component('battery', 'BATTERY_9V', { voltage: 1.5 });
+    const battery = component('battery', 'BATTERY', { voltage: 1.5 });
     const led = component('led', 'LED');
     const result = simulateCircuit({
       nodes: [battery, led],
@@ -276,8 +276,8 @@ describe('dc-simulator', () => {
 
   it('rechaza circuitos con varios LED', () => {
     const nodes = [
-      component('battery', 'BATTERY_9V'),
-      component('resistor', 'RESISTOR_1K'),
+      component('battery', 'BATTERY'),
+      component('resistor', 'RESISTOR'),
       component('led1', 'LED'),
       component('led2', 'LED'),
     ];
@@ -292,8 +292,8 @@ describe('dc-simulator', () => {
     // Si se tienen en cuenta, unirían la resistencia con el LED y cerrarían el circuito.
     const result = simulateCircuit({
       nodes: [
-        component('battery', 'BATTERY_9V'),
-        component('resistor', 'RESISTOR_1K'),
+        component('battery', 'BATTERY'),
+        component('resistor', 'RESISTOR'),
         component('led', 'LED'),
       ],
       edges: [

@@ -41,9 +41,9 @@ export function PropertiesPanel() {
 
   const selectedLedColor = selectedNode ? findLedColor(selectedNode.data.ledColor) : null;
   const nodeKind = selectedNode?.data.kind;
-  const isSource = nodeKind === 'BATTERY_9V' || nodeKind === 'POWER_SUPPLY';
+  const isSource = nodeKind === 'BATTERY' || nodeKind === 'POWER_SUPPLY';
   const isResistive =
-    nodeKind === 'RESISTOR_1K' ||
+    nodeKind === 'RESISTOR' ||
     nodeKind === 'WATER_GLASS' ||
     nodeKind === 'POTENTIOMETER' ||
     nodeKind === 'BUZZER';
@@ -57,13 +57,13 @@ export function PropertiesPanel() {
   const selectedSwitchClosed = nodeKind === 'SWITCH' ? (selectedNode?.data.closed ?? false) : false;
   const selectedEdgeColor = selectedEdge ? findWireColor(selectedEdge.data?.wireColor) : null;
   const selectedTolerance =
-    selectedNode && selectedNode.data.kind === 'RESISTOR_1K'
+    selectedNode && selectedNode.data.kind === 'RESISTOR'
       ? findTolerance(selectedNode.data.tolerance)
       : null;
   const selectedBands =
-    selectedNode && selectedNode.data.kind === 'RESISTOR_1K'
+    selectedNode && selectedNode.data.kind === 'RESISTOR'
       ? getResistorBands(
-          selectedNode.data.resistance ?? COMPONENT_BY_KIND.RESISTOR_1K.resistance ?? 0,
+          selectedNode.data.resistance ?? COMPONENT_BY_KIND.RESISTOR.resistance ?? 0,
           selectedTolerance?.value ?? DEFAULT_TOLERANCE,
         )
       : [];
@@ -141,12 +141,12 @@ export function PropertiesPanel() {
                     : COMPONENT_BY_KIND[selectedNode.data.kind].spec}
               </dd>
             </div>
-            {nodeKind === 'RESISTOR_1K' && (
+            {nodeKind === 'RESISTOR' && (
               <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
                 <dt className="text-slate-500">Potencia máx.</dt>
                 <dd className="text-right text-slate-400">
                   {formatPower(
-                    COMPONENT_BY_KIND.RESISTOR_1K.maxPower ?? DEFAULT_RESISTOR_POWER,
+                    COMPONENT_BY_KIND.RESISTOR.maxPower ?? DEFAULT_RESISTOR_POWER,
                   )}
                 </dd>
               </div>
@@ -295,7 +295,7 @@ export function PropertiesPanel() {
             </div>
           )}
 
-          {selectedNode.data.kind === 'RESISTOR_1K' && selectedTolerance && (
+          {selectedNode.data.kind === 'RESISTOR' && selectedTolerance && (
             <div className="space-y-2">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                 Tolerancia

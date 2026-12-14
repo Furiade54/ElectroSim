@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COMPONENT_BY_KIND, resolvePinSide } from '../src/circuit/catalog';
 
-const battery = COMPONENT_BY_KIND.BATTERY_9V;
+const battery = COMPONENT_BY_KIND.BATTERY;
 const negative = battery.pins.find((pin) => pin.id === 'negative')!;
 const positive = battery.pins.find((pin) => pin.id === 'positive')!;
 

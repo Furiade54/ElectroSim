@@ -24,7 +24,7 @@ function wire(
 function waterCircuit(options: { resistance?: number; left?: string; right?: string } = {}) {
   return {
     nodes: [
-      component('source', 'BATTERY_9V'),
+      component('source', 'BATTERY'),
       component('water', 'WATER_GLASS', options.resistance ? { resistance: options.resistance } : {}),
       component('led', 'LED'),
     ],

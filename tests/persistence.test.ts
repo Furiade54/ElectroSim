@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseSimulation, serializeSimulation } from '../src/storage/simulation-db';
+import {
+  decodeProjectFromUrl,
+  encodeProjectForUrl,
+  parseSimulation,
+  serializeSimulation,
+} from '../src/storage/simulation-db';
 import type { SimulationSnapshot } from '../src/storage/simulation-db';
 import { useEditorStore } from '../src/store/editor-store';
 
@@ -10,7 +15,7 @@ const snapshot: SimulationSnapshot = {
       id: 'battery',
       type: 'circuit',
       position: { x: 0, y: 0 },
-      data: { kind: 'BATTERY_9V' },
+      data: { kind: 'BATTERY' },
     },
   ],
   edges: [
@@ -44,6 +49,98 @@ describe('serialización de simulaciones', () => {
 
     expect(parsed?.projectName).toBe('Circuito');
   });
+
+  it('rechaza nodos con un tipo de componente desconocido o sin datos', () => {
+    const unknownKind = {
+      nodes: [
+        {
+          id: 'battery',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'BATTERY_12V' },
+        },
+      ],
+      edges: [],
+    };
+    const missingPosition = {
+      nodes: [{ id: 'battery', type: 'circuit', data: { kind: 'BATTERY' } }],
+      edges: [],
+    };
+
+    expect(parseSimulation(JSON.stringify(unknownKind))).toBeNull();
+    expect(parseSimulation(JSON.stringify(missingPosition))).toBeNull();
+  });
+
+  it('migra el tipo antiguo BATTERY_9V a BATTERY', () => {
+    const legacy = {
+      projectName: 'Circuito antiguo',
+      nodes: [
+        {
+          id: 'battery',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'BATTERY_9V', voltage: 12 },
+        },
+      ],
+      edges: [],
+    };
+
+    const parsed = parseSimulation(JSON.stringify(legacy));
+
+    expect(parsed?.nodes[0].data.kind).toBe('BATTERY');
+    expect(parsed?.nodes[0].data.voltage).toBe(12);
+  });
+
+  it('migra el tipo antiguo RESISTOR_1K a RESISTOR', () => {
+    const legacy = {
+      projectName: 'Circuito antiguo',
+      nodes: [
+        {
+          id: 'resistor',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'RESISTOR_1K', resistance: 2200, tolerance: 5 },
+        },
+      ],
+      edges: [],
+    };
+
+    const parsed = parseSimulation(JSON.stringify(legacy));
+
+    expect(parsed?.nodes[0].data.kind).toBe('RESISTOR');
+    expect(parsed?.nodes[0].data.resistance).toBe(2200);
+    expect(parsed?.nodes[0].data.tolerance).toBe(5);
+  });
+
+  it('rechaza cables que apuntan a componentes inexistentes', () => {
+    const danglingEdge = {
+      nodes: [
+        {
+          id: 'battery',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'BATTERY' },
+        },
+      ],
+      edges: [{ id: 'e1', source: 'battery', target: 'missing' }],
+    };
+
+    expect(parseSimulation(JSON.stringify(danglingEdge))).toBeNull();
+  });
+});
+
+describe('enlaces para compartir', () => {
+  it('codifica y decodifica el circuito manteniendo tildes y caracteres especiales', () => {
+    const shared: SimulationSnapshot = { ...snapshot, projectName: 'Circuito ñandú 9 V' };
+    const encoded = encodeProjectForUrl(shared);
+
+    expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(decodeProjectFromUrl(encoded)).toEqual(shared);
+  });
+
+  it('devuelve null si el enlace no contiene un circuito válido', () => {
+    expect(decodeProjectFromUrl('esto-no-es-un-circuito')).toBeNull();
+  });
 });
 
 describe('persistencia en el editor', () => {
@@ -55,6 +152,40 @@ describe('persistencia en el editor', () => {
       nodes: [],
       edges: [],
     });
+  });
+
+  it('importa un proyecto y limpia la selección', () => {
+    useEditorStore.setState({
+      nodes: [
+        {
+          id: 'led',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'LED' },
+          selected: true,
+        },
+      ],
+      status: 'running',
+      simulation: {
+        ledOn: true,
+        buzzerOn: false,
+        active: true,
+        current: 0.01,
+        flow: {},
+      },
+    });
+
+    useEditorStore.getState().importProject(snapshot);
+
+    const state = useEditorStore.getState();
+    expect(state.projectName).toBe(snapshot.projectName);
+    expect(state.nodes).toHaveLength(1);
+    expect(state.nodes[0].selected).toBe(false);
+    expect(state.edges).toHaveLength(1);
+    expect(state.edges[0].selected).toBe(false);
+    expect(state.status).toBe('idle');
+    expect(state.simulation).toBeNull();
+    expect(state.messages.at(-1)?.message).toContain('importado');
   });
 
   it('informa si IndexedDB no está disponible al guardar', async () => {

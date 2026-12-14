@@ -26,6 +26,7 @@ import {
   loadSimulation as loadPersistedSimulation,
   saveSimulation as persistSimulation,
 } from '../storage/simulation-db';
+import type { SimulationSnapshot } from '../storage/simulation-db';
 import type { SimulationOutcome } from '../simulation/types';
 import type {
   CircuitNode,
@@ -38,6 +39,7 @@ import type {
 
 interface EditorState {
   projectName: string;
+  setProjectName: (name: string) => void;
   status: SimulationStatus;
   simulation: SimulationOutcome | null;
   messages: ConsoleMessage[];
@@ -53,6 +55,9 @@ interface EditorState {
   onEdgesChange: OnEdgesChange;
   onConnect: (connection: Connection) => void;
   addComponent: (kind: ComponentKind, position: XYPosition) => void;
+  copySelectedNodes: () => boolean;
+  pasteNodes: () => void;
+  selectNode: (nodeId: string) => void;
   setResistance: (nodeId: string, resistance: number) => void;
   setPotentiometerPosition: (nodeId: string, position: number) => void;
   setCapacitance: (nodeId: string, capacitance: number) => void;
@@ -64,16 +69,20 @@ interface EditorState {
   setEdgeColor: (edgeId: string, color: WireColor) => void;
   flipComponent: (nodeId: string) => void;
   rotateComponent: (nodeId: string) => void;
+  clearCircuit: () => void;
   startSimulation: () => void;
   stopSimulation: () => void;
   saveCurrentSimulation: (name: string) => Promise<boolean>;
   loadSavedSimulation: (id: string) => Promise<boolean>;
   deleteSavedSimulation: (id: string) => Promise<boolean>;
+  importProject: (snapshot: SimulationSnapshot) => void;
   clearConsole: () => void;
 }
 
 let nextMessageId = 1;
 let fallbackId = 0;
+const PASTE_OFFSET = 40;
+let nodeClipboard: { data: CircuitNode['data']; position: XYPosition }[] = [];
 
 /**
  * Los móviles que abren la app por HTTP en la red local no están en un
@@ -98,7 +107,7 @@ function hasStructuralChange(changes: { toArray(): { type: string }[] }) {
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
-  projectName: 'Circuito LED 9 V',
+  projectName: '',
   status: 'idle',
   simulation: null,
   messages: [],
@@ -106,6 +115,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   edges: [],
   draggingComponent: null,
   pendingDrop: null,
+
+  setProjectName: (name) => set({ projectName: name }),
 
   setDraggingComponent: (kind) => set({ draggingComponent: kind }),
 
@@ -187,11 +198,66 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     get().log('info', `Componente añadido al lienzo: ${COMPONENT_BY_KIND[kind].name}.`);
   },
 
+  copySelectedNodes: () => {
+    const selected = get().nodes.filter((node) => node.selected);
+    if (selected.length === 0) return false;
+
+    nodeClipboard = selected.map((node) => ({
+      data: { ...node.data },
+      position: { ...node.position },
+    }));
+    return true;
+  },
+
+  pasteNodes: () => {
+    if (nodeClipboard.length === 0) return;
+
+    nodeClipboard = nodeClipboard.map((entry) => ({
+      ...entry,
+      position: { x: entry.position.x + PASTE_OFFSET, y: entry.position.y + PASTE_OFFSET },
+    }));
+
+    const pasted: CircuitNode[] = nodeClipboard.map((entry) => ({
+      id: createComponentId(),
+      type: 'circuit',
+      position: { ...entry.position },
+      data: { ...entry.data },
+      selected: true,
+    }));
+
+    set((state) => ({
+      nodes: [
+        ...state.nodes.map((node) => (node.selected ? { ...node, selected: false } : node)),
+        ...pasted,
+      ],
+      simulation: null,
+      status: 'idle',
+    }));
+
+    const label =
+      pasted.length === 1
+        ? `Componente pegado en el lienzo: ${COMPONENT_BY_KIND[nodeClipboard[0].data.kind].name}.`
+        : `${pasted.length} componentes pegados en el lienzo.`;
+    get().log('info', label);
+  },
+
+  selectNode: (nodeId) =>
+    set((state) => ({
+      nodes: state.nodes.map((node) =>
+        node.id === nodeId
+          ? { ...node, selected: true }
+          : node.selected
+            ? { ...node, selected: false }
+            : node,
+      ),
+      edges: state.edges.map((edge) => (edge.selected ? { ...edge, selected: false } : edge)),
+    })),
+
   setResistance: (nodeId, resistance) => {
     const node = get().nodes.find((candidate) => candidate.id === nodeId);
     if (
       !node ||
-      (node.data.kind !== 'RESISTOR_1K' &&
+      (node.data.kind !== 'RESISTOR' &&
         node.data.kind !== 'WATER_GLASS' &&
         node.data.kind !== 'POTENTIOMETER' &&
         node.data.kind !== 'BUZZER')
@@ -254,7 +320,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setTolerance: (nodeId, tolerance) => {
     const node = get().nodes.find((candidate) => candidate.id === nodeId);
-    if (!node || node.data.kind !== 'RESISTOR_1K') return;
+    if (!node || node.data.kind !== 'RESISTOR') return;
 
     set((state) => ({
       nodes: state.nodes.map((candidate) =>
@@ -270,7 +336,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setVoltage: (nodeId, voltage) => {
     const node = get().nodes.find((candidate) => candidate.id === nodeId);
-    if (!node || (node.data.kind !== 'BATTERY_9V' && node.data.kind !== 'POWER_SUPPLY')) return;
+    if (!node || (node.data.kind !== 'BATTERY' && node.data.kind !== 'POWER_SUPPLY')) return;
 
     set((state) => ({
       nodes: state.nodes.map((candidate) =>
@@ -281,7 +347,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       simulation: null,
       status: 'idle',
     }));
-    const label = node.data.kind === 'POWER_SUPPLY' ? 'la fuente' : 'la pila';
+    const label = node.data.kind === 'POWER_SUPPLY' ? 'la fuente' : 'la batería';
     get().log('info', `Voltaje de ${label} actualizado a ${formatVoltage(voltage)}.`);
   },
 
@@ -387,6 +453,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }));
   },
 
+  clearCircuit: () => {
+    if (get().nodes.length === 0 && get().edges.length === 0) {
+      get().log('info', 'El lienzo ya está vacío.');
+      return;
+    }
+
+    set({ nodes: [], edges: [], simulation: null, status: 'idle' });
+    get().log('warning', 'Lienzo limpiado. Se eliminaron todos los componentes y cables.');
+  },
+
   startSimulation: () => {
     if (get().status === 'running') return;
 
@@ -417,9 +493,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   saveCurrentSimulation: async (name) => {
-    const { nodes, edges, projectName } = get();
+    const { nodes, edges } = get();
     try {
-      await persistSimulation(name, { projectName, nodes, edges });
+      await persistSimulation(name, { projectName: name, nodes, edges });
+      set({ projectName: name });
       get().log('success', `Simulación guardada en IndexedDB: ${name}.`);
       return true;
     } catch {
@@ -449,6 +526,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       get().log('error', 'No se pudo cargar la simulación desde IndexedDB.');
       return false;
     }
+  },
+
+  importProject: (snapshot) => {
+    set({
+      projectName: snapshot.projectName,
+      nodes: snapshot.nodes.map((node) => ({ ...node, selected: false })),
+      edges: snapshot.edges.map((edge) => ({ ...edge, selected: false })),
+      simulation: null,
+      status: 'idle',
+    });
+    get().log('success', `Proyecto importado: ${snapshot.projectName}.`);
   },
 
   deleteSavedSimulation: async (id) => {

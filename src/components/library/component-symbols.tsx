@@ -118,9 +118,9 @@ function BuzzerSymbol() {
 }
 
 export const COMPONENT_SYMBOLS: Record<ComponentKind, ComponentType> = {
-  BATTERY_9V: BatterySymbol,
+  BATTERY: BatterySymbol,
   POWER_SUPPLY: PowerSupplySymbol,
-  RESISTOR_1K: ResistorSymbol,
+  RESISTOR: ResistorSymbol,
   LED: LedSymbol,
   NPN_TRANSISTOR: NpnTransistorSymbol,
   SWITCH: SwitchSymbol,

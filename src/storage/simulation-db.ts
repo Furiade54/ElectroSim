@@ -1,5 +1,6 @@
 import type { Edge } from '@xyflow/react';
-import type { CircuitNode } from '../types';
+import { isComponentKind } from '../circuit/catalog';
+import type { CircuitNode, ComponentKind } from '../types';
 
 const DB_NAME = 'electrosim';
 const DB_VERSION = 1;
@@ -43,16 +44,98 @@ export function serializeSimulation(snapshot: SimulationSnapshot): string {
   return JSON.stringify(snapshot);
 }
 
+/** Codifica el circuito en base64url para incluirlo en un enlace compartido. */
+export function encodeProjectForUrl(snapshot: SimulationSnapshot): string {
+  const json = serializeSimulation(snapshot);
+  const bytes = new TextEncoder().encode(json);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Recupera el circuito codificado en un enlace compartido, o null si no es válido. */
+export function decodeProjectFromUrl(encoded: string): SimulationSnapshot | null {
+  try {
+    const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return parseSimulation(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+const LEGACY_NODE_KINDS: Record<string, ComponentKind> = {
+  BATTERY_9V: 'BATTERY',
+  RESISTOR_1K: 'RESISTOR',
+};
+
+/** Migra tipos antiguos guardados en proyectos previos al renombrado. */
+function normalizeLegacyNode(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const node = value as { data?: unknown };
+  if (!node.data || typeof node.data !== 'object') return value;
+  const data = node.data as { kind?: unknown };
+  const mapped = typeof data.kind === 'string' ? LEGACY_NODE_KINDS[data.kind] : undefined;
+  if (!mapped) return value;
+  return { ...node, data: { ...data, kind: mapped } };
+}
+
+function isValidNode(value: unknown): value is CircuitNode {
+  if (!value || typeof value !== 'object') return false;
+  const node = value as Partial<CircuitNode>;
+  if (typeof node.id !== 'string' || node.id.length === 0) return false;
+  if (node.type !== undefined && node.type !== 'circuit') return false;
+  if (
+    !node.position ||
+    typeof node.position.x !== 'number' ||
+    typeof node.position.y !== 'number' ||
+    !Number.isFinite(node.position.x) ||
+    !Number.isFinite(node.position.y)
+  ) {
+    return false;
+  }
+  if (!node.data || typeof node.data !== 'object') return false;
+  const kind = (node.data as { kind?: unknown }).kind;
+  return typeof kind === 'string' && isComponentKind(kind);
+}
+
+function isValidEdge(value: unknown): value is Edge {
+  if (!value || typeof value !== 'object') return false;
+  const edge = value as Partial<Edge>;
+  return (
+    typeof edge.id === 'string' &&
+    edge.id.length > 0 &&
+    typeof edge.source === 'string' &&
+    typeof edge.target === 'string'
+  );
+}
+
 /** Recupera el circuito desde el JSON guardado, o null si no es válido. */
 export function parseSimulation(json: string): SimulationSnapshot | null {
   try {
     const parsed = JSON.parse(json) as Partial<SimulationSnapshot> | null;
     if (!parsed || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) return null;
 
+    const nodes = parsed.nodes.map(normalizeLegacyNode);
+    const edges = parsed.edges;
+    if (!nodes.every(isValidNode) || !edges.every(isValidEdge)) return null;
+
+    const validNodes = nodes as CircuitNode[];
+    const validEdges = edges as Edge[];
+    const nodeIds = new Set(validNodes.map((node) => node.id));
+    if (nodeIds.size !== validNodes.length) return null;
+    if (
+      !validEdges.every((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target))
+    ) {
+      return null;
+    }
+
     return {
       projectName: typeof parsed.projectName === 'string' ? parsed.projectName : 'Circuito',
-      nodes: parsed.nodes as CircuitNode[],
-      edges: parsed.edges as Edge[],
+      nodes: validNodes,
+      edges: validEdges,
     };
   } catch {
     return null;

@@ -25,7 +25,7 @@ function wire(
 function buzzerCircuit(options: { resistance?: number } = {}) {
   return {
     nodes: [
-      component('source', 'BATTERY_9V'),
+      component('source', 'BATTERY'),
       component('buzzer', 'BUZZER', options.resistance ? { resistance: options.resistance } : {}),
     ],
     edges: [
@@ -48,7 +48,7 @@ describe('zumbador', () => {
   it('suena en serie con un LED', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('buzzer', 'BUZZER'),
         component('led', 'LED'),
       ],
@@ -85,7 +85,7 @@ describe('zumbador', () => {
   it('exige conectarlo entre el positivo y el negativo', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('buzzer', 'BUZZER'),
       ],
       edges: [wire('e1', 'source', 'positive', 'buzzer', 'terminal1')],
@@ -100,7 +100,7 @@ describe('zumbador', () => {
   it('no admite varios zumbadores', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('buzzer1', 'BUZZER'),
         component('buzzer2', 'BUZZER'),
       ],
@@ -114,7 +114,7 @@ describe('zumbador', () => {
   it('no se simula junto al transistor en esta versión', () => {
     const result = simulateCircuit({
       nodes: [
-        component('source', 'BATTERY_9V'),
+        component('source', 'BATTERY'),
         component('transistor', 'NPN_TRANSISTOR'),
         component('buzzer', 'BUZZER'),
       ],
@@ -155,7 +155,7 @@ describe('zumbador en el editor', () => {
 
   it('marca la simulación en marcha cuando solo suena el zumbador', () => {
     const store = useEditorStore.getState();
-    store.addComponent('BATTERY_9V', { x: 0, y: 0 });
+    store.addComponent('BATTERY', { x: 0, y: 0 });
     store.addComponent('BUZZER', { x: 200, y: 0 });
     const [battery, buzzer] = useEditorStore.getState().nodes;
 

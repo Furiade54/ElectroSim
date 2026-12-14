@@ -9,7 +9,7 @@ import {
   ReactFlow,
   useReactFlow,
 } from '@xyflow/react';
-import { MousePointerClick } from 'lucide-react';
+import { MousePointerClick, Trash2 } from 'lucide-react';
 import { COMPONENT_MIME, isComponentKind } from '../../circuit/catalog';
 import { formatCurrent } from '../../simulation/analog/dc-simulator';
 import { useEditorStore } from '../../store/editor-store';
@@ -24,12 +24,16 @@ function CanvasContent() {
   const onEdgesChange = useEditorStore((state) => state.onEdgesChange);
   const onConnect = useEditorStore((state) => state.onConnect);
   const addComponent = useEditorStore((state) => state.addComponent);
+  const copySelectedNodes = useEditorStore((state) => state.copySelectedNodes);
+  const pasteNodes = useEditorStore((state) => state.pasteNodes);
   const simulation = useEditorStore((state) => state.simulation);
   const draggingComponent = useEditorStore((state) => state.draggingComponent);
   const pendingDrop = useEditorStore((state) => state.pendingDrop);
   const clearPendingDrop = useEditorStore((state) => state.clearPendingDrop);
+  const clearCircuit = useEditorStore((state) => state.clearCircuit);
   const { screenToFlowPosition } = useReactFlow();
   const [isDragOver, setIsDragOver] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [isCanvasReady, setIsCanvasReady] = useState(false);
 
@@ -64,6 +68,34 @@ function CanvasContent() {
       clearPendingDrop();
     }
   }, [pendingDrop, screenToFlowPosition, addComponent, clearPendingDrop]);
+
+  // Copiar y pegar componentes seleccionados con Ctrl/Cmd + C y Ctrl/Cmd + V.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.key.toLowerCase() === 'c') {
+        if (copySelectedNodes()) event.preventDefault();
+      } else if (event.key.toLowerCase() === 'v') {
+        event.preventDefault();
+        pasteNodes();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [copySelectedNodes, pasteNodes]);
 
   const displayEdges = useMemo(() => {
     const flow = simulation?.flow;
@@ -149,9 +181,22 @@ function CanvasContent() {
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#1e293b" />
           <Controls showInteractive={false} />
           <Panel position="top-left">
-            <div className="hidden rounded-md border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-[11px] text-slate-500 backdrop-blur sm:block">
-              Lienzo de trabajo · {nodes.length} {nodes.length === 1 ? 'componente' : 'componentes'}{' '}
-              · {edges.length} {edges.length === 1 ? 'cable' : 'cables'}
+            <div className="flex items-center gap-2">
+              <div className="hidden rounded-md border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-[11px] text-slate-500 backdrop-blur sm:block">
+                Lienzo de trabajo · {nodes.length} {nodes.length === 1 ? 'componente' : 'componentes'}{' '}
+                · {edges.length} {edges.length === 1 ? 'cable' : 'cables'}
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmClear(true)}
+                disabled={nodes.length === 0 && edges.length === 0}
+                title="Limpiar lienzo"
+                aria-label="Limpiar lienzo"
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-950/80 px-2 py-1 text-[11px] font-medium text-slate-400 backdrop-blur transition hover:border-red-500/40 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Trash2 className="size-3.5" />
+                <span className="hidden sm:inline">Limpiar</span>
+              </button>
             </div>
           </Panel>
           {simulation?.current !== null &&
@@ -181,6 +226,55 @@ function CanvasContent() {
                 Arrastra componentes desde la biblioteca o tócalos para añadirlos y construir el
                 circuito.
               </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmClear && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar limpieza del lienzo"
+          onClick={() => setConfirmClear(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="grid size-9 shrink-0 place-items-center rounded-md bg-red-500/10 text-red-300 ring-1 ring-red-500/30">
+                <Trash2 className="size-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-slate-200">¿Limpiar el lienzo?</h2>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Se eliminarán {nodes.length} {nodes.length === 1 ? 'componente' : 'componentes'} y{' '}
+                  {edges.length} {edges.length === 1 ? 'cable' : 'cables'}. El nombre del proyecto
+                  se conserva.
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClear(false)}
+                className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-medium text-slate-300 transition hover:border-slate-500 hover:text-slate-100"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearCircuit();
+                  setConfirmClear(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-medium text-red-300 transition hover:border-red-500/50 hover:bg-red-500/20"
+              >
+                <Trash2 className="size-3.5" />
+                Limpiar lienzo
+              </button>
             </div>
           </div>
         </div>

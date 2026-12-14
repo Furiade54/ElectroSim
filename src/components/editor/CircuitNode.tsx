@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { Handle, NodeChangeset, Position, useUpdateNodeInternals } from '@xyflow/react';
 import type { NodeProps } from '@xyflow/react';
+import { Copy, Pencil, Trash2 } from 'lucide-react';
 import {
   COMPONENT_BY_KIND,
   DEFAULT_CAPACITANCE,
@@ -56,19 +58,23 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
   const setPotentiometerPosition = useEditorStore((state) => state.setPotentiometerPosition);
   const setCapacitance = useEditorStore((state) => state.setCapacitance);
   const log = useEditorStore((state) => state.log);
+  const selectNode = useEditorStore((state) => state.selectNode);
+  const copySelectedNodes = useEditorStore((state) => state.copySelectedNodes);
+  const pasteNodes = useEditorStore((state) => state.pasteNodes);
+  const onNodesChange = useEditorStore((state) => state.onNodesChange);
   const updateNodeInternals = useUpdateNodeInternals();
 
   const definition = COMPONENT_BY_KIND[data.kind];
   const Symbol = COMPONENT_SYMBOLS[data.kind];
   const isLed = data.kind === 'LED';
   const isLit = isLed && ledOn;
-  const isResistor = data.kind === 'RESISTOR_1K';
+  const isResistor = data.kind === 'RESISTOR';
   const isWater = data.kind === 'WATER_GLASS';
   const isPotentiometer = data.kind === 'POTENTIOMETER';
   const isCapacitor = data.kind === 'CAPACITOR';
   const isBuzzer = data.kind === 'BUZZER';
   const isResistive = isResistor || isWater || isPotentiometer || isBuzzer;
-  const isBattery = data.kind === 'BATTERY_9V';
+  const isBattery = data.kind === 'BATTERY';
   const isPowerSupply = data.kind === 'POWER_SUPPLY';
   const isSwitch = data.kind === 'SWITCH';
   const isClosed = data.closed ?? false;
@@ -99,6 +105,8 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
   const inputRef = useRef<HTMLInputElement>(null);
   const skipCommit = useRef(false);
   const tapStart = useRef<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => updateNodeInternals(id));
@@ -115,6 +123,60 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
     setDraft(value);
     skipCommit.current = false;
     setEditingField(field);
+  };
+
+  const editableField: EditableField | null = isResistive
+    ? 'resistance'
+    : isBattery || isPowerSupply
+      ? 'voltage'
+      : isCapacitor
+        ? 'capacitance'
+        : null;
+
+  const editableText =
+    editableField === 'resistance'
+      ? formatResistance(resistance)
+      : editableField === 'voltage'
+        ? formatVoltage(voltage)
+        : editableField === 'capacitance'
+          ? formatCapacitance(capacitance)
+          : '';
+
+  useEffect(() => {
+    if (!menu) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setMenu(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenu(null);
+    };
+    const handleScrollOrWheel = () => setMenu(null);
+    const handleContextMenu = (event: MouseEvent) => {
+      if (menuRef.current?.contains(event.target as Node)) return;
+      setMenu(null);
+    };
+
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('wheel', handleScrollOrWheel, true);
+    window.addEventListener('contextmenu', handleContextMenu);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('wheel', handleScrollOrWheel, true);
+      window.removeEventListener('contextmenu', handleContextMenu);
+    };
+  }, [menu]);
+
+  const openMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('input, textarea')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectNode(id);
+    setMenu({ x: event.clientX, y: event.clientY });
   };
 
   const commit = () => {
@@ -204,8 +266,26 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
       </p>
     );
 
+  const handleDelete = () => {
+    setMenu(null);
+    onNodesChange(new NodeChangeset([{ id, type: 'remove' }]));
+  };
+
+  const handleCopy = () => {
+    if (copySelectedNodes()) pasteNodes();
+    setMenu(null);
+  };
+
+  const handleEdit = () => {
+    if (!editableField) return;
+    setMenu(null);
+    startEditing(editableField, editableText);
+  };
+
   return (
+    <>
     <div
+      onContextMenu={openMenu}
       className={`relative flex w-32 flex-col items-center gap-1.5 rounded-lg border bg-slate-900 px-5 py-3 shadow-lg transition ${
         selected ? 'border-emerald-400 ring-2 ring-emerald-500/20' : 'border-slate-700 hover:border-slate-600'
       }`}
@@ -338,7 +418,7 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
         </div>
       )}
 
-      {isBattery && renderValue('voltage', formatVoltage(voltage), 'Voltaje de la pila')}
+      {isBattery && renderValue('voltage', formatVoltage(voltage), 'Voltaje de la batería')}
 
       {isPowerSupply && (
         <>
@@ -387,6 +467,55 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
         </div>
       )}
     </div>
+
+    {menu &&
+      createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={`Acciones de ${definition.name}`}
+          style={{
+            left: Math.min(menu.x, window.innerWidth - 140),
+            top: Math.min(menu.y, window.innerHeight - 52),
+          }}
+          className="fixed z-50 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1 shadow-xl backdrop-blur"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={handleDelete}
+            title="Eliminar"
+            aria-label="Eliminar componente"
+            className="grid size-8 place-items-center rounded-md text-slate-400 transition hover:bg-red-500/15 hover:text-red-300"
+          >
+            <Trash2 className="size-4" />
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={handleCopy}
+            title="Copiar"
+            aria-label="Copiar componente"
+            className="grid size-8 place-items-center rounded-md text-slate-400 transition hover:bg-emerald-500/15 hover:text-emerald-300"
+          >
+            <Copy className="size-4" />
+          </button>
+          {editableField && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={handleEdit}
+              title="Editar valor"
+              aria-label="Editar valor del componente"
+              className="grid size-8 place-items-center rounded-md text-slate-400 transition hover:bg-emerald-500/15 hover:text-emerald-300"
+            >
+              <Pencil className="size-4" />
+            </button>
+          )}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
