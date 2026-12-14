@@ -1,0 +1,466 @@
+import { create } from 'zustand';
+import { addEdge } from '@xyflow/react';
+import type { CSSProperties } from 'react';
+import type {
+  Connection,
+  Edge,
+  OnEdgesChange,
+  OnNodesChange,
+  XYPosition,
+} from '@xyflow/react';
+import {
+  COMPONENT_BY_KIND,
+  describePin as describeNodePin,
+  findLedColor,
+  formatCapacitance,
+  formatResistance,
+  formatVoltage,
+  formatCurrentLimit,
+} from '../circuit/catalog';
+import { findTolerance } from '../circuit/resistor-colors';
+import { findWireColor } from '../circuit/wires';
+import type { WireColor } from '../circuit/wires';
+import { simulateCircuit } from '../simulation/analog/dc-simulator';
+import {
+  deleteSimulation as deletePersistedSimulation,
+  loadSimulation as loadPersistedSimulation,
+  saveSimulation as persistSimulation,
+} from '../storage/simulation-db';
+import type { SimulationOutcome } from '../simulation/types';
+import type {
+  CircuitNode,
+  ComponentKind,
+  ConsoleLevel,
+  ConsoleMessage,
+  LedColor,
+  SimulationStatus,
+} from '../types';
+
+interface EditorState {
+  projectName: string;
+  status: SimulationStatus;
+  simulation: SimulationOutcome | null;
+  messages: ConsoleMessage[];
+  nodes: CircuitNode[];
+  edges: Edge[];
+  draggingComponent: ComponentKind | null;
+  setDraggingComponent: (kind: ComponentKind | null) => void;
+  pendingDrop: { kind: ComponentKind; screenX: number; screenY: number } | null;
+  requestDropAtScreen: (kind: ComponentKind, screenX: number, screenY: number) => void;
+  clearPendingDrop: () => void;
+  log: (level: ConsoleLevel, message: string) => void;
+  onNodesChange: OnNodesChange<CircuitNode>;
+  onEdgesChange: OnEdgesChange;
+  onConnect: (connection: Connection) => void;
+  addComponent: (kind: ComponentKind, position: XYPosition) => void;
+  setResistance: (nodeId: string, resistance: number) => void;
+  setPotentiometerPosition: (nodeId: string, position: number) => void;
+  setCapacitance: (nodeId: string, capacitance: number) => void;
+  setTolerance: (nodeId: string, tolerance: number) => void;
+  setVoltage: (nodeId: string, voltage: number) => void;
+  setMaxCurrent: (nodeId: string, maxCurrent: number) => void;
+  toggleSwitch: (nodeId: string) => void;
+  setLedColor: (nodeId: string, color: LedColor) => void;
+  setEdgeColor: (edgeId: string, color: WireColor) => void;
+  flipComponent: (nodeId: string) => void;
+  rotateComponent: (nodeId: string) => void;
+  startSimulation: () => void;
+  stopSimulation: () => void;
+  saveCurrentSimulation: (name: string) => Promise<boolean>;
+  loadSavedSimulation: (id: string) => Promise<boolean>;
+  deleteSavedSimulation: (id: string) => Promise<boolean>;
+  clearConsole: () => void;
+}
+
+let nextMessageId = 1;
+let fallbackId = 0;
+
+/**
+ * Los móviles que abren la app por HTTP en la red local no están en un
+ * contexto seguro, así que `crypto.randomUUID` no existe. Usamos un
+ * identificador alternativo para evitar que la app falle al añadir componentes.
+ */
+function createComponentId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  fallbackId += 1;
+  return `component-${Date.now().toString(36)}-${fallbackId}`;
+}
+
+function describePin(nodes: CircuitNode[], nodeId: string, pinId: string) {
+  const node = nodes.find((candidate) => candidate.id === nodeId);
+  return node ? describeNodePin(node, pinId) : pinId;
+}
+
+function hasStructuralChange(changes: { toArray(): { type: string }[] }) {
+  return changes.toArray().some((change) => change.type === 'add' || change.type === 'remove');
+}
+
+export const useEditorStore = create<EditorState>((set, get) => ({
+  projectName: 'Circuito LED 9 V',
+  status: 'idle',
+  simulation: null,
+  messages: [],
+  nodes: [],
+  edges: [],
+  draggingComponent: null,
+  pendingDrop: null,
+
+  setDraggingComponent: (kind) => set({ draggingComponent: kind }),
+
+  requestDropAtScreen: (kind, screenX, screenY) =>
+    set({ pendingDrop: { kind, screenX, screenY } }),
+
+  clearPendingDrop: () => set({ pendingDrop: null }),
+
+  log: (level, message) =>
+    set((state) => ({
+      messages: [
+        ...state.messages,
+        { id: nextMessageId++, level, message, timestamp: new Date() },
+      ],
+    })),
+
+  onNodesChange: (changes) => {
+    const structural = hasStructuralChange(changes);
+
+    const removedIds = new Set<string>();
+    for (const change of changes.toArray()) {
+      if (change.type === 'remove') removedIds.add(change.id);
+    }
+
+    set((state) => ({
+      nodes: changes.applyTo(state.nodes),
+      // Los cables conectados a un componente eliminado deben desaparecer con él;
+      // si se quedan, siguen uniendo pines y falsean la simulación.
+      edges:
+        removedIds.size > 0
+          ? state.edges.filter(
+              (edge) => !removedIds.has(edge.source) && !removedIds.has(edge.target),
+            )
+          : state.edges,
+      ...(structural ? { simulation: null, status: 'idle' as const } : {}),
+    }));
+  },
+
+  onEdgesChange: (changes) => {
+    const structural = hasStructuralChange(changes);
+    set((state) => ({
+      edges: changes.applyTo(state.edges),
+      ...(structural ? { simulation: null, status: 'idle' as const } : {}),
+    }));
+  },
+
+  onConnect: (connection) => {
+    const { source, target, sourceHandle, targetHandle } = connection;
+    if (!source || !target || !sourceHandle || !targetHandle) return;
+
+    const { edges, nodes } = get();
+    const nextEdges = addEdge({ ...connection, type: 'smoothstep' }, edges);
+
+    if (nextEdges.length === edges.length) {
+      get().log('info', 'Ese cable ya existe.');
+      return;
+    }
+
+    set({
+      edges: nextEdges,
+      simulation: null,
+      status: 'idle',
+    });
+    get().log(
+      'success',
+      `Cable conectado: ${describePin(nodes, source, sourceHandle)} → ${describePin(nodes, target, targetHandle)}.`,
+    );
+  },
+
+  addComponent: (kind, position) => {
+    set((state) => ({
+      nodes: [
+        ...state.nodes,
+        { id: createComponentId(), type: 'circuit', data: { kind }, position },
+      ],
+      simulation: null,
+      status: 'idle',
+    }));
+    get().log('info', `Componente añadido al lienzo: ${COMPONENT_BY_KIND[kind].name}.`);
+  },
+
+  setResistance: (nodeId, resistance) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (
+      !node ||
+      (node.data.kind !== 'RESISTOR_1K' &&
+        node.data.kind !== 'WATER_GLASS' &&
+        node.data.kind !== 'POTENTIOMETER' &&
+        node.data.kind !== 'BUZZER')
+    ) {
+      return;
+    }
+
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, resistance } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    const label =
+      node.data.kind === 'WATER_GLASS'
+        ? 'del vaso de agua'
+        : node.data.kind === 'POTENTIOMETER'
+          ? 'del potenciómetro'
+          : node.data.kind === 'BUZZER'
+            ? 'del zumbador'
+            : 'de la resistencia';
+    get().log('info', `Valor ${label} actualizado a ${formatResistance(resistance)}.`);
+  },
+
+  setPotentiometerPosition: (nodeId, position) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || node.data.kind !== 'POTENTIOMETER') return;
+
+    const clamped = Math.min(1, Math.max(0, position));
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, position: clamped } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    get().log('info', `Cursor del potenciómetro al ${Math.round(clamped * 100)} %.`);
+  },
+
+  setCapacitance: (nodeId, capacitance) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || node.data.kind !== 'CAPACITOR') return;
+
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, capacitance } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    get().log('info', `Capacitancia actualizada a ${formatCapacitance(capacitance)}.`);
+  },
+
+  setTolerance: (nodeId, tolerance) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || node.data.kind !== 'RESISTOR_1K') return;
+
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, tolerance } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    get().log('info', `Tolerancia de la resistencia actualizada a ${findTolerance(tolerance).label}.`);
+  },
+
+  setVoltage: (nodeId, voltage) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || (node.data.kind !== 'BATTERY_9V' && node.data.kind !== 'POWER_SUPPLY')) return;
+
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, voltage } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    const label = node.data.kind === 'POWER_SUPPLY' ? 'la fuente' : 'la pila';
+    get().log('info', `Voltaje de ${label} actualizado a ${formatVoltage(voltage)}.`);
+  },
+
+  setMaxCurrent: (nodeId, maxCurrent) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || node.data.kind !== 'POWER_SUPPLY') return;
+
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, maxCurrent } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    get().log(
+      'info',
+      `Límite de corriente de la fuente actualizado a ${formatCurrentLimit(maxCurrent)}.`,
+    );
+  },
+
+  toggleSwitch: (nodeId) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || node.data.kind !== 'SWITCH') return;
+
+    const closed = !(node.data.closed ?? false);
+    const wasRunning = get().status === 'running';
+
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, closed } }
+          : candidate,
+      ),
+      // Si la simulación está en marcha, se reevalúa abajo sin detenerla.
+      ...(wasRunning ? {} : { simulation: null, status: 'idle' as const }),
+    }));
+    get().log('info', `Interruptor ${closed ? 'cerrado' : 'abierto'}.`);
+
+    // El interruptor afecta en vivo: no hace falta volver a pulsar PLAY.
+    if (wasRunning) {
+      set({ status: 'idle' });
+      get().startSimulation();
+    }
+  },
+
+  setLedColor: (nodeId, color) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || node.data.kind !== 'LED') return;
+
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, ledColor: color } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    get().log('info', `Color del LED actualizado a ${findLedColor(color).name.toLowerCase()}.`);
+  },
+
+  setEdgeColor: (edgeId, color) => {
+    const definition = findWireColor(color);
+
+    set((state) => ({
+      edges: state.edges.map((edge) =>
+        edge.id === edgeId
+          ? {
+              ...edge,
+              data: { ...edge.data, wireColor: color },
+              style: { ...edge.style, '--wire-color': definition.color } as CSSProperties,
+            }
+          : edge,
+      ),
+    }));
+  },
+
+  flipComponent: (nodeId) => {
+    set((state) => ({
+      nodes: state.nodes.map((node) =>
+        node.id === nodeId
+          ? { ...node, data: { ...node.data, flipped: !node.data.flipped } }
+          : node,
+      ),
+    }));
+  },
+
+  rotateComponent: (nodeId) => {
+    set((state) => ({
+      nodes: state.nodes.map((node) =>
+        node.id === nodeId
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                rotation: ((node.data.rotation ?? 0) + 90) % 360,
+              },
+            }
+          : node,
+      ),
+    }));
+  },
+
+  startSimulation: () => {
+    if (get().status === 'running') return;
+
+    const { nodes, edges } = get();
+    const result = simulateCircuit({ nodes, edges });
+
+    const active = result.active;
+    set({
+      status: active ? 'running' : 'stopped',
+      simulation: {
+        ledOn: result.ledOn,
+        buzzerOn: result.buzzerOn,
+        active,
+        current: result.current,
+        flow: result.flow,
+      },
+    });
+
+    for (const diagnostic of result.diagnostics) {
+      get().log(diagnostic.level, diagnostic.message);
+    }
+  },
+
+  stopSimulation: () => {
+    if (get().status === 'idle') return;
+    set({ status: 'stopped', simulation: null });
+    get().log('warning', 'Simulación detenida. Los componentes vuelven a su estado inicial.');
+  },
+
+  saveCurrentSimulation: async (name) => {
+    const { nodes, edges, projectName } = get();
+    try {
+      await persistSimulation(name, { projectName, nodes, edges });
+      get().log('success', `Simulación guardada en IndexedDB: ${name}.`);
+      return true;
+    } catch {
+      get().log('error', 'No se pudo guardar la simulación. IndexedDB no está disponible.');
+      return false;
+    }
+  },
+
+  loadSavedSimulation: async (id) => {
+    try {
+      const saved = await loadPersistedSimulation(id);
+      if (!saved) {
+        get().log('error', 'No se encontró la simulación guardada.');
+        return false;
+      }
+
+      set({
+        projectName: saved.name,
+        nodes: saved.nodes.map((node) => ({ ...node, selected: false })),
+        edges: saved.edges.map((edge) => ({ ...edge, selected: false })),
+        simulation: null,
+        status: 'idle',
+      });
+      get().log('success', `Simulación cargada: ${saved.name}.`);
+      return true;
+    } catch {
+      get().log('error', 'No se pudo cargar la simulación desde IndexedDB.');
+      return false;
+    }
+  },
+
+  deleteSavedSimulation: async (id) => {
+    try {
+      await deletePersistedSimulation(id);
+      get().log('info', 'Simulación eliminada de IndexedDB.');
+      return true;
+    } catch {
+      get().log('error', 'No se pudo eliminar la simulación de IndexedDB.');
+      return false;
+    }
+  },
+
+  clearConsole: () => set({ messages: [] }),
+}));

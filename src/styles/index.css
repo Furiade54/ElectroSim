@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+#root {
+  height: 100dvh;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-slate-950);
+  color: var(--color-slate-100);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+  overflow: hidden;
+}
+
+@media (pointer: coarse) {
+  button,
+  [draggable="true"] {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Ajustes de React Flow para el tema oscuro de ElectroSim */
+.react-flow {
+  --xy-background-color: var(--color-slate-950);
+}
+
+.react-flow__controls {
+  border: 1px solid var(--color-slate-800);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.react-flow__controls-button {
+  width: 26px;
+  height: 26px;
+  background: var(--color-slate-900);
+  border-bottom: 1px solid var(--color-slate-800);
+  color: var(--color-slate-400);
+  fill: var(--color-slate-400);
+}
+
+.react-flow__controls-button:hover {
+  background: var(--color-slate-800);
+}
+
+.react-flow__attribution {
+  background: transparent;
+  color: var(--color-slate-700);
+}
+
+.react-flow__attribution a {
+  color: inherit;
+}
+
+/* Cables del circuito */
+.react-flow__edge-path {
+  stroke: var(--wire-color, var(--color-slate-500));
+  stroke-width: 2;
+}
+
+.react-flow__edge.selected .react-flow__edge-path,
+.react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--color-emerald-400);
+  stroke-width: 2.5;
+}
+
+.react-flow__connection-path {
+  stroke: var(--color-emerald-400);
+  stroke-width: 2;
+}
+
+/* Flujo de corriente animado durante la simulación */
+.react-flow__edge.current-flow .react-flow__edge-path {
+  stroke: var(--wire-color, var(--color-emerald-400));
+  stroke-dasharray: 6 4;
+  animation: current-flow-dash 0.9s linear infinite;
+  filter: drop-shadow(0 0 3px rgba(52, 211, 153, 0.55));
+}
+
+.react-flow__edge.current-flow-reverse .react-flow__edge-path {
+  animation-direction: reverse;
+}
+
+@keyframes current-flow-dash {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+
+.react-flow__handle {
+  cursor: crosshair;
+}

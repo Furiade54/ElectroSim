@@ -1,0 +1,169 @@
+import type { Edge } from '@xyflow/react';
+import type { CircuitNode } from '../types';
+
+const DB_NAME = 'electrosim';
+const DB_VERSION = 1;
+const STORE_NAME = 'simulations';
+
+/** Contenido serializable de una simulación. */
+export interface SimulationSnapshot {
+  projectName: string;
+  nodes: CircuitNode[];
+  edges: Edge[];
+}
+
+/** Datos visibles de una simulación guardada (sin el JSON completo). */
+export interface SimulationSummary {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  components: number;
+  cables: number;
+}
+
+export interface SavedSimulation extends SimulationSummary, SimulationSnapshot {}
+
+interface SimulationRecord extends SimulationSummary {
+  json: string;
+}
+
+let fallbackId = 0;
+
+function createId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  fallbackId += 1;
+  return `simulation-${Date.now().toString(36)}-${fallbackId}`;
+}
+
+/** Serializa el circuito como un objeto JSON. */
+export function serializeSimulation(snapshot: SimulationSnapshot): string {
+  return JSON.stringify(snapshot);
+}
+
+/** Recupera el circuito desde el JSON guardado, o null si no es válido. */
+export function parseSimulation(json: string): SimulationSnapshot | null {
+  try {
+    const parsed = JSON.parse(json) as Partial<SimulationSnapshot> | null;
+    if (!parsed || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) return null;
+
+    return {
+      projectName: typeof parsed.projectName === 'string' ? parsed.projectName : 'Circuito',
+      nodes: parsed.nodes as CircuitNode[],
+      edges: parsed.edges as Edge[],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function openDatabase(): Promise<IDBDatabase> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('IndexedDB no está disponible en este navegador.'));
+  }
+
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(STORE_NAME)) {
+        database.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('No se pudo abrir IndexedDB.'));
+  });
+}
+
+function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Error de IndexedDB.'));
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error('Error de IndexedDB.'));
+    transaction.onabort = () => reject(transaction.error ?? new Error('Transacción cancelada.'));
+  });
+}
+
+function toSummary(record: SimulationRecord): SimulationSummary {
+  return {
+    id: record.id,
+    name: record.name,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    components: record.components,
+    cables: record.cables,
+  };
+}
+
+/** Guarda el circuito actual como un objeto JSON en IndexedDB. */
+export async function saveSimulation(
+  name: string,
+  snapshot: SimulationSnapshot,
+): Promise<SimulationSummary> {
+  const database = await openDatabase();
+  const now = new Date().toISOString();
+  const record: SimulationRecord = {
+    id: createId(),
+    name,
+    createdAt: now,
+    updatedAt: now,
+    components: snapshot.nodes.length,
+    cables: snapshot.edges.length,
+    json: serializeSimulation(snapshot),
+  };
+
+  const transaction = database.transaction(STORE_NAME, 'readwrite');
+  transaction.objectStore(STORE_NAME).put(record);
+  await transactionDone(transaction);
+  database.close();
+
+  return toSummary(record);
+}
+
+/** Lista las simulaciones guardadas, de la más reciente a la más antigua. */
+export async function listSimulations(): Promise<SimulationSummary[]> {
+  const database = await openDatabase();
+  const transaction = database.transaction(STORE_NAME, 'readonly');
+  const records = (await requestToPromise(
+    transaction.objectStore(STORE_NAME).getAll(),
+  )) as SimulationRecord[];
+  database.close();
+
+  return records
+    .map(toSummary)
+    .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt));
+}
+
+/** Carga una simulación guardada y la deserializa desde su JSON. */
+export async function loadSimulation(id: string): Promise<SavedSimulation | null> {
+  const database = await openDatabase();
+  const transaction = database.transaction(STORE_NAME, 'readonly');
+  const record = (await requestToPromise(
+    transaction.objectStore(STORE_NAME).get(id),
+  )) as SimulationRecord | undefined;
+  database.close();
+
+  if (!record) return null;
+  const snapshot = parseSimulation(record.json);
+  if (!snapshot) return null;
+
+  return { ...toSummary(record), ...snapshot };
+}
+
+/** Elimina una simulación guardada. */
+export async function deleteSimulation(id: string): Promise<void> {
+  const database = await openDatabase();
+  const transaction = database.transaction(STORE_NAME, 'readwrite');
+  transaction.objectStore(STORE_NAME).delete(id);
+  await transactionDone(transaction);
+  database.close();
+}
