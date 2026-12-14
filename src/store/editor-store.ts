@@ -10,6 +10,8 @@ import type {
 } from '@xyflow/react';
 import {
   COMPONENT_BY_KIND,
+  DEFAULT_WATER_LEVEL,
+  DEFAULT_WATER_THRESHOLD,
   describePin as describeNodePin,
   findLedColor,
   formatCapacitance,
@@ -60,6 +62,8 @@ interface EditorState {
   selectNode: (nodeId: string) => void;
   setResistance: (nodeId: string, resistance: number) => void;
   setPotentiometerPosition: (nodeId: string, position: number) => void;
+  setWaterLevel: (nodeId: string, level: number) => void;
+  setAlarmThreshold: (nodeId: string, threshold: number) => void;
   setCapacitance: (nodeId: string, capacitance: number) => void;
   setTolerance: (nodeId: string, tolerance: number) => void;
   setVoltage: (nodeId: string, voltage: number) => void;
@@ -187,10 +191,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   addComponent: (kind, position) => {
+    const data =
+      kind === 'WATER_GLASS'
+        ? { kind, nivelAgua: DEFAULT_WATER_LEVEL, umbralAlarma: DEFAULT_WATER_THRESHOLD }
+        : { kind };
     set((state) => ({
       nodes: [
         ...state.nodes,
-        { id: createComponentId(), type: 'circuit', data: { kind }, position },
+        { id: createComponentId(), type: 'circuit', data, position },
       ],
       simulation: null,
       status: 'idle',
@@ -300,6 +308,40 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       status: 'idle',
     }));
     get().log('info', `Cursor del potenciómetro al ${Math.round(clamped * 100)} %.`);
+  },
+
+  setWaterLevel: (nodeId, level) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || node.data.kind !== 'WATER_GLASS') return;
+
+    const clamped = Math.min(100, Math.max(0, level));
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, nivelAgua: clamped } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    get().log('info', `Nivel de agua actualizado al ${Math.round(clamped)} %.`);
+  },
+
+  setAlarmThreshold: (nodeId, threshold) => {
+    const node = get().nodes.find((candidate) => candidate.id === nodeId);
+    if (!node || node.data.kind !== 'WATER_GLASS') return;
+
+    const clamped = Math.min(100, Math.max(0, threshold));
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === nodeId
+          ? { ...candidate, data: { ...candidate.data, umbralAlarma: clamped } }
+          : candidate,
+      ),
+      simulation: null,
+      status: 'idle',
+    }));
+    get().log('info', `Umbral de alarma del vaso de agua actualizado al ${Math.round(clamped)} %.`);
   },
 
   setCapacitance: (nodeId, capacitance) => {
@@ -478,6 +520,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         active,
         current: result.current,
         flow: result.flow,
+        actuators: result.actuators ?? {},
       },
     });
 

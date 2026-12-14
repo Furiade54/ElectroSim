@@ -55,6 +55,7 @@ describe('editor store', () => {
       active: false,
       current: null,
       flow: {},
+      actuators: {},
     });
     expect(state.messages.at(-1)?.level).toBe('error');
     expect(state.messages.at(-1)?.message).toContain('fuente');
@@ -412,6 +413,27 @@ describe('editor store', () => {
     const state = useEditorStore.getState();
     expect(state.nodes[0].data.resistance).toBe(4700);
     expect(state.messages.at(-1)?.message).toContain('vaso de agua');
+  });
+
+  it('permite ajustar el nivel de agua y el umbral del vaso', () => {
+    useEditorStore.getState().addComponent('WATER_GLASS', { x: 0, y: 0 });
+    const [water] = useEditorStore.getState().nodes;
+    expect(water.data.nivelAgua).toBe(100);
+    expect(water.data.umbralAlarma).toBe(50);
+
+    useEditorStore.getState().startSimulation();
+    useEditorStore.getState().setWaterLevel(water.id, 30);
+    expect(useEditorStore.getState().nodes[0].data.nivelAgua).toBe(30);
+    expect(useEditorStore.getState().status).toBe('idle');
+    expect(useEditorStore.getState().messages.at(-1)?.message).toContain('30 %');
+
+    useEditorStore.getState().setAlarmThreshold(water.id, 25);
+    expect(useEditorStore.getState().nodes[0].data.umbralAlarma).toBe(25);
+
+    useEditorStore.getState().setWaterLevel(water.id, 150);
+    expect(useEditorStore.getState().nodes[0].data.nivelAgua).toBe(100);
+    useEditorStore.getState().setAlarmThreshold(water.id, -5);
+    expect(useEditorStore.getState().nodes[0].data.umbralAlarma).toBe(0);
   });
 
   it('permite cambiar el voltaje de la pila', () => {

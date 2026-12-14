@@ -47,6 +47,10 @@ export interface CircuitNodeData extends Record<string, unknown> {
   flipped?: boolean;
   /** Rotación visual en grados (múltiplos de 90). */
   rotation?: number;
+  /** Nivel de agua del vaso, de 0 a 100 (%). Solo se usa en WATER_GLASS. */
+  nivelAgua?: number;
+  /** Umbral de detección de nivel bajo, de 0 a 100 (%). Solo se usa en WATER_GLASS. */
+  umbralAlarma?: number;
 }
 
 export type CircuitNode = Node<CircuitNodeData, 'circuit'>;

@@ -5,15 +5,18 @@ import {
   DEFAULT_POTENTIOMETER_POSITION,
   DEFAULT_POTENTIOMETER_RESISTANCE,
   DEFAULT_RESISTOR_POWER,
-  DEFAULT_WATER_RESISTANCE,
   findLedColor,
   formatCurrentLimit,
   formatPower,
   formatResistance,
   formatVoltage,
 } from '../../circuit/catalog';
+import { resolveWaterSensor } from '../../circuit/water-sensor';
+import type { WaterSensorState } from '../../circuit/water-sensor';
 import type { CircuitNode } from '../../types';
 import type {
+  ActuatorKind,
+  ActuatorState,
   CircuitSnapshot,
   EdgeFlow,
   SimulationDiagnostic,
@@ -234,7 +237,29 @@ export function formatCurrent(current: number) {
   return `${(current * 1000).toFixed(1).replace('.', ',')} mA`;
 }
 
-export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationResult {
+function describeWaterSensor(state: WaterSensorState, resistance: number) {
+  const depthA = Math.round((state.pinA?.offset ?? 0) * 100);
+  const depthB = Math.round((state.pinB?.offset ?? 0) * 100);
+  return `Vaso de agua: nivel ${Math.round(state.level)} % (umbral ${Math.round(state.threshold)} %), electrodos al ${depthA} % y al ${depthB} % de profundidad; resistencia estimada ${formatResistance(resistance)}.`;
+}
+
+function waterSensorFailure(state: WaterSensorState): SimulationDiagnostic | null {
+  if (state.reason === 'low-level') {
+    return {
+      level: 'error',
+      message: `Vaso de agua: nivel ${Math.round(state.level)} % por debajo del umbral ${Math.round(state.threshold)} %; el sensor no conduce.`,
+    };
+  }
+  if (state.reason === 'dry') {
+    return {
+      level: 'error',
+      message: `Vaso de agua: no hay dos electrodos sumergidos al nivel ${Math.round(state.level)} %; el sensor no conduce.`,
+    };
+  }
+  return null;
+}
+
+function simulateCore({ nodes, edges }: CircuitSnapshot): SimulationResult {
   // Ignora cables que apunten a componentes eliminados: no deben conducir.
   const nodeIds = new Set(nodes.map((node) => node.id));
   const liveEdges = edges.filter(
@@ -309,24 +334,15 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
   const resistorA = resistor ? nodeAt(resistor.id, 'terminal1') : null;
   const resistorB = resistor ? nodeAt(resistor.id, 'terminal2') : null;
 
-  // Circuito solo con zumbador (sin LED): se alimenta entre positivo y negativo.
-  if (!led) {
-    if (buzzer && transistors.length === 0) return buzzerOnlyResult(buzzer);
-    if (buzzer && transistors.length > 0) {
-      return fail([
-        {
-          level: 'error',
-          message:
-            'El zumbador no está soportado junto al transistor en esta versión. Conecta un LED en el colector.',
-        },
-      ]);
-    }
-    return fail([{ level: 'error', message: 'No hay ningún LED en el circuito.' }]);
+  if (positive === negative) {
+    return fail([
+      {
+        level: 'error',
+        message:
+          `Cortocircuito: el positivo y el negativo de la ${sourceLabel} están unidos sin pasar por ningún componente. Revisa el cableado; la ${sourceLabel} podría dañarse.`,
+      },
+    ]);
   }
-
-  const forwardVoltage = findLedColor(led.data.ledColor).forwardVoltage;
-  const anode = nodeAt(led.id, 'anode');
-  const cathode = nodeAt(led.id, 'cathode');
 
   /**
    * Solo bloquea un capacitor realmente en serie: sus dos terminales deben
@@ -344,17 +360,30 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
     return !acrossSource;
   });
 
-  const buzzerPins = buzzer ? usedPinsOf(buzzer.id, liveEdges) : [];
-
-  if (positive === negative) {
-    return fail([
-      {
-        level: 'error',
-        message:
-          `Cortocircuito: el positivo y el negativo de la ${sourceLabel} están unidos sin pasar por ningún componente. Revisa el cableado; la ${sourceLabel} podría dañarse.`,
-      },
-    ]);
+  if (transistors.length === 1) {
+    if (activeCapacitors.length > 0) {
+      return fail([
+        {
+          level: 'warning',
+          message:
+            'El capacitor bloquea la corriente continua: se carga y después se comporta como un circuito abierto, así que el transistor no recibe corriente.',
+        },
+      ]);
+    }
+    return transistorResult(transistors[0]);
   }
+
+  // Circuitos sin LED: zumbador directo o una carga resistiva.
+  if (!led) {
+    if (buzzer) return buzzerOnlyResult(buzzer);
+    return resistiveOnlyResult();
+  }
+
+  const forwardVoltage = findLedColor(led.data.ledColor).forwardVoltage;
+  const anode = nodeAt(led.id, 'anode');
+  const cathode = nodeAt(led.id, 'cathode');
+
+  const buzzerPins = buzzer ? usedPinsOf(buzzer.id, liveEdges) : [];
 
   const ledBypassed = anode === cathode;
   const resistorAcrossBattery =
@@ -362,14 +391,15 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
     ((resistorA === positive && resistorB === negative) ||
       (resistorA === negative && resistorB === positive));
 
-  const reversedPolarity = () =>
-    fail([
+  function reversedPolarity(): SimulationResult {
+    return fail([
       {
         level: 'error',
         message:
           'Polaridad invertida: la corriente debe entrar por el ánodo (A) y salir por el cátodo (K) del LED.',
       },
     ]);
+  }
 
   const ledNotInCircuit = () =>
     fail([
@@ -387,13 +417,14 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
       },
     ]);
 
-  const ledBypassedWarning = () =>
-    fail([
+  function ledBypassedWarning(): SimulationResult {
+    return fail([
       {
         level: 'warning',
         message: 'El LED está puenteado por un cable: no conduce y permanece apagado.',
       },
     ]);
+  }
 
   function switchOpenFailure(): SimulationResult {
     return {
@@ -410,27 +441,6 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
         },
       ],
     };
-  }
-
-  if (transistors.length === 1) {
-    if (waterGlasses.length > 0) {
-      return fail([
-        {
-          level: 'error',
-          message: 'El vaso de agua solo se admite en circuitos en serie con un LED.',
-        },
-      ]);
-    }
-    if (activeCapacitors.length > 0) {
-      return fail([
-        {
-          level: 'warning',
-          message:
-            'El capacitor bloquea la corriente continua: se carga y después se comporta como un circuito abierto, así que el transistor no recibe corriente.',
-        },
-      ]);
-    }
-    return transistorResult(transistors[0]);
   }
 
   if (
@@ -460,9 +470,11 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
   if (!ledBypassed && anode === negative && cathode === positive) return reversedPolarity();
 
   const waterUsedPins: string[] = [];
+  let waterSensor: WaterSensorState | null = null;
   if (waterGlass) {
     waterUsedPins.push(...usedPinsOf(waterGlass.id, liveEdges));
-    if (waterUsedPins.length > 2) {
+    waterSensor = resolveWaterSensor(waterGlass, waterUsedPins);
+    if (waterSensor.reason === 'too-many-pins') {
       return fail([
         {
           level: 'error',
@@ -482,32 +494,27 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
       label: 'resistencia',
     });
   }
-  if (waterGlass && waterUsedPins.length === 2) {
-    const waterDefinition = COMPONENT_BY_KIND[waterGlass.data.kind];
-    const pinA = waterDefinition.pins.find((pin) => pin.id === waterUsedPins[0]);
-    const pinB = waterDefinition.pins.find((pin) => pin.id === waterUsedPins[1]);
-    if (pinA && pinB) {
-      const base =
-        waterGlass.data.resistance ?? waterDefinition.resistance ?? DEFAULT_WATER_RESISTANCE;
-      const depthA = pinA.offset ?? 0.5;
-      const depthB = pinB.offset ?? 0.5;
-      const averageDepth = Math.max(0.15, (depthA + depthB) / 2);
-      const waterResistance = Math.round(base * (0.5 / averageDepth));
-      candidates.push({
-        a: nodeAt(waterGlass.id, pinA.id),
-        b: nodeAt(waterGlass.id, pinB.id),
-        resistance: waterResistance,
-        label: 'vaso de agua',
-        internalLink: {
-          from: pinKey(waterGlass.id, pinA.id),
-          to: pinKey(waterGlass.id, pinB.id),
-        },
-        extra: {
-          level: 'info',
-          message: `Vaso de agua: electrodos al ${Math.round(depthA * 100)} % y al ${Math.round(depthB * 100)} % de profundidad; resistencia estimada ${formatResistance(waterResistance)}.`,
-        },
-      });
-    }
+  if (
+    waterGlass &&
+    waterSensor?.conducting &&
+    waterSensor.resistance !== null &&
+    waterSensor.pinA &&
+    waterSensor.pinB
+  ) {
+    candidates.push({
+      a: nodeAt(waterGlass.id, waterSensor.pinA.id),
+      b: nodeAt(waterGlass.id, waterSensor.pinB.id),
+      resistance: waterSensor.resistance,
+      label: 'vaso de agua',
+      internalLink: {
+        from: pinKey(waterGlass.id, waterSensor.pinA.id),
+        to: pinKey(waterGlass.id, waterSensor.pinB.id),
+      },
+      extra: {
+        level: 'info',
+        message: describeWaterSensor(waterSensor, waterSensor.resistance),
+      },
+    });
   }
 
   for (const { node, used } of activePotentiometers) {
@@ -574,6 +581,10 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
   }
 
   if (openSwitch) return switchOpenFailure();
+  if (waterSensor) {
+    const waterDiagnostic = waterSensorFailure(waterSensor);
+    if (waterDiagnostic) return fail([waterDiagnostic]);
+  }
   if (activeCapacitors.length > 0) {
     return fail([
       {
@@ -781,9 +792,95 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
     /** Ganancia de corriente típica del BC547 usada para limitar Ic sin Rc. */
     const TRANSISTOR_BETA = 100;
 
-    const resistiveElements = [...resistors, ...activePotentiometers.map((entry) => entry.node)];
+    const loadKind: ActuatorKind | null = led ? 'LED' : buzzer ? 'BUZZER' : null;
+    if (!loadKind) {
+      return fail([
+        {
+          level: 'error',
+          message: 'El transistor requiere un LED o un zumbador en el colector en esta versión.',
+        },
+      ]);
+    }
 
-    if (resistiveElements.length > 2) {
+    const base = nodeAt(transistor.id, 'base');
+    const collector = nodeAt(transistor.id, 'collector');
+    const emitter = nodeAt(transistor.id, 'emitter');
+
+    const ledAnode = led ? nodeAt(led.id, 'anode') : null;
+    const ledCathode = led ? nodeAt(led.id, 'cathode') : null;
+    const forwardVoltage = led ? findLedColor(led.data.ledColor).forwardVoltage : 0;
+
+    const buzzerTerm1 = buzzer ? nodeAt(buzzer.id, 'terminal1') : null;
+    const buzzerTerm2 = buzzer ? nodeAt(buzzer.id, 'terminal2') : null;
+    const buzzerDefinition = COMPONENT_BY_KIND.BUZZER;
+    const buzzerResistance = buzzer
+      ? (buzzer.data.resistance ?? buzzerDefinition.resistance ?? DEFAULT_BUZZER_RESISTANCE)
+      : 0;
+
+    if (led && ledAnode === ledCathode) return ledBypassedWarning();
+    if (buzzer && buzzerTerm1 === buzzerTerm2) {
+      return fail([
+        {
+          level: 'warning',
+          message: 'El zumbador está puenteado por un cable: no conduce y permanece en silencio.',
+        },
+      ]);
+    }
+
+    const pairs: Array<{ a: string; b: string; resistance: number }> = [];
+    for (const element of resistors) {
+      const definition = COMPONENT_BY_KIND[element.data.kind];
+      pairs.push({
+        a: nodeAt(element.id, 'terminal1'),
+        b: nodeAt(element.id, 'terminal2'),
+        resistance: element.data.resistance ?? definition.resistance ?? 0,
+      });
+    }
+    for (const entry of activePotentiometers) {
+      const element = entry.node;
+      const used = usedPinsOf(element.id, liveEdges);
+      const value = potentiometerResistance(element, used[0], used[1]);
+      if (value <= 0) {
+        return fail([
+          {
+            level: 'error',
+            message:
+              'El tramo usado del potenciómetro tiene 0 Ω: mueve el cursor para limitar la corriente del transistor.',
+          },
+        ]);
+      }
+      pairs.push({ a: nodeAt(element.id, used[0]), b: nodeAt(element.id, used[1]), resistance: value });
+    }
+
+    const waterLinks: Array<{ from: string; to: string }> = [];
+    let conductingWaterCount = 0;
+    for (const element of waterGlasses) {
+      const used = usedPinsOf(element.id, liveEdges);
+      const state = resolveWaterSensor(element, used);
+      if (state.reason === 'too-many-pins') {
+        return fail([
+          {
+            level: 'error',
+            message:
+              'El vaso de agua admite solo dos electrodos conectados a la vez. Desconecta los demás.',
+          },
+        ]);
+      }
+      if (state.conducting && state.resistance !== null && state.pinA && state.pinB) {
+        conductingWaterCount += 1;
+        pairs.push({
+          a: nodeAt(element.id, state.pinA.id),
+          b: nodeAt(element.id, state.pinB.id),
+          resistance: state.resistance,
+        });
+        waterLinks.push({
+          from: pinKey(element.id, state.pinA.id),
+          to: pinKey(element.id, state.pinB.id),
+        });
+      }
+    }
+
+    if (resistors.length + activePotentiometers.length + conductingWaterCount > 2) {
       return fail([
         {
           level: 'error',
@@ -793,39 +890,6 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
       ]);
     }
 
-    const base = nodeAt(transistor.id, 'base');
-    const collector = nodeAt(transistor.id, 'collector');
-    const emitter = nodeAt(transistor.id, 'emitter');
-    const anode = nodeAt(led.id, 'anode');
-    const cathode = nodeAt(led.id, 'cathode');
-
-    if (anode === cathode) return ledBypassedWarning();
-
-    const pairs: Array<{ a: string; b: string; resistance: number }> = [];
-    for (const element of resistiveElements) {
-      if (element.data.kind === 'POTENTIOMETER') {
-        const used = usedPinsOf(element.id, liveEdges);
-        const value = potentiometerResistance(element, used[0], used[1]);
-        if (value <= 0) {
-          return fail([
-            {
-              level: 'error',
-              message:
-                'El tramo usado del potenciómetro tiene 0 Ω: mueve el cursor para limitar la corriente del transistor.',
-            },
-          ]);
-        }
-        pairs.push({ a: nodeAt(element.id, used[0]), b: nodeAt(element.id, used[1]), resistance: value });
-        continue;
-      }
-
-      const definition = COMPONENT_BY_KIND[element.data.kind];
-      pairs.push({
-        a: nodeAt(element.id, 'terminal1'),
-        b: nodeAt(element.id, 'terminal2'),
-        resistance: element.data.resistance ?? definition.resistance ?? 0,
-      });
-    }
     const sameLink = (a: string | null, b: string | null, x: string, y: string) =>
       (a === x && b === y) || (a === y && b === x);
 
@@ -920,151 +984,471 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
       ? driverCurrent - VBE_ON / basePullDown.resistance
       : driverCurrent;
 
-    const potLinks = activePotentiometers.map((entry) => ({
-      from: pinKey(entry.node.id, entry.used[0]),
-      to: pinKey(entry.node.id, entry.used[1]),
-    }));
+    const potLinks = [
+      ...activePotentiometers.map((entry) => ({
+        from: pinKey(entry.node.id, entry.used[0]),
+        to: pinKey(entry.node.id, entry.used[1]),
+      })),
+      ...waterLinks,
+    ];
 
-    const collectorResistor =
-      pairs.find((pair) => sameLink(pair.a, pair.b, positive, anode) && cathode === collector) ??
-      (anode === positive
-        ? pairs.find((pair) => sameLink(pair.a, pair.b, cathode, collector))
-        : undefined);
+    if (loadKind === 'LED' && led && ledAnode !== null && ledCathode !== null) {
+      const anode = ledAnode;
+      const cathode = ledCathode;
 
-    const reversedLed =
-      (pairs.some((pair) => sameLink(pair.a, pair.b, positive, cathode)) &&
-        anode === collector) ||
-      (cathode === positive &&
-        pairs.some((pair) => sameLink(pair.a, pair.b, anode, collector)));
-    if (reversedLed) return reversedPolarity();
+      const collectorResistor =
+        pairs.find((pair) => sameLink(pair.a, pair.b, positive, anode) && cathode === collector) ??
+        (anode === positive
+          ? pairs.find((pair) => sameLink(pair.a, pair.b, cathode, collector))
+          : undefined);
 
-    if (!collectorResistor) {
-      if (anode === positive && cathode === collector) {
-        // Sin Rc, la corriente del LED queda limitada por la ganancia β del transistor.
-        if (voltage <= forwardVoltage + VCE_SAT) {
-          return fail([
+      const reversedLed =
+        (pairs.some((pair) => sameLink(pair.a, pair.b, positive, cathode)) &&
+          anode === collector) ||
+        (cathode === positive &&
+          pairs.some((pair) => sameLink(pair.a, pair.b, anode, collector)));
+      if (reversedLed) return reversedPolarity();
+
+      if (!collectorResistor) {
+        if (anode === positive && cathode === collector) {
+          // Sin Rc, la corriente del LED queda limitada por la ganancia β del transistor.
+          if (voltage <= forwardVoltage + VCE_SAT) {
+            return fail([
+              {
+                level: 'error',
+                message: `La tensión de la ${sourceLabel} no supera la tensión directa del LED más la caída del transistor.`,
+              },
+            ]);
+          }
+
+          const maxCurrent = COMPONENT_BY_KIND[led.data.kind].maxCurrent ?? 0.02;
+          const transistorCurrent = TRANSISTOR_BETA * baseCurrent;
+          const currentLimited = transistorCurrent > supplyLimit;
+          const current = currentLimited ? supplyLimit : transistorCurrent;
+
+          if (current > maxCurrent) {
+            return fail([
+              {
+                level: 'error',
+                message: `Corriente excesiva: sin resistencia de colector, el LED recibiría ${formatCurrent(current)} (β · Ib) y su máximo es ${formatCurrent(maxCurrent)}. Añade una resistencia de colector o aumenta la resistencia de base.`,
+              },
+            ]);
+          }
+
+          const flow = buildFlow(true, potLinks);
+          const diagnostics: SimulationDiagnostic[] = [];
+          if (currentLimited) {
+            diagnostics.push({
+              level: 'warning',
+              message: `La fuente alcanzó su límite de ${formatCurrentLimit(supplyLimit)}: el LED lucirá con menos intensidad.`,
+            });
+          }
+          diagnostics.push(
             {
-              level: 'error',
-              message: `La tensión de la ${sourceLabel} no supera la tensión directa del LED más la caída del transistor.`,
+              level: 'success',
+              message:
+                'Transistor NPN en saturación: la base conduce y el colector-emisor actúa como interruptor cerrado.',
             },
-          ]);
-        }
-
-        const maxCurrent = COMPONENT_BY_KIND[led.data.kind].maxCurrent ?? 0.02;
-        const transistorCurrent = TRANSISTOR_BETA * baseCurrent;
-        const currentLimited = transistorCurrent > supplyLimit;
-        const current = currentLimited ? supplyLimit : transistorCurrent;
-
-        if (current > maxCurrent) {
-          return fail([
             {
-              level: 'error',
-              message: `Corriente excesiva: sin resistencia de colector, el LED recibiría ${formatCurrent(current)} (β · Ib) y su máximo es ${formatCurrent(maxCurrent)}. Añade una resistencia de colector o aumenta la resistencia de base.`,
+              level: 'success',
+              message: `Corriente de colector limitada por la ganancia: Ic = β · Ib ≈ ${TRANSISTOR_BETA} × ${(baseCurrent * 1e6).toFixed(1).replace('.', ',')} µA ≈ ${formatCurrent(transistorCurrent)}.`,
             },
-          ]);
-        }
+            { level: 'success', message: 'LED encendido.' },
+          );
 
-        const flow = buildFlow(true, potLinks);
-        const diagnostics: SimulationDiagnostic[] = [];
-        if (currentLimited) {
-          diagnostics.push({
-            level: 'warning',
-            message: `La fuente alcanzó su límite de ${formatCurrentLimit(supplyLimit)}: el LED lucirá con menos intensidad.`,
-          });
+          return { ledOn: true, buzzerOn: false, active: true, current, flow, diagnostics };
         }
-        diagnostics.push(
+        if (openSwitch) return switchOpenFailure();
+        return fail([
           {
-            level: 'success',
+            level: 'error',
             message:
-              'Transistor NPN en saturación: la base conduce y el colector-emisor actúa como interruptor cerrado.',
+              'El transistor conduce, pero el LED no está en un lazo de colector cerrado. Conecta el LED entre el colector y el positivo con una resistencia en serie.',
           },
-          {
-            level: 'success',
-            message: `Corriente de colector limitada por la ganancia: Ic = β · Ib ≈ ${TRANSISTOR_BETA} × ${(baseCurrent * 1e6).toFixed(1).replace('.', ',')} µA ≈ ${formatCurrent(transistorCurrent)}.`,
-          },
-          { level: 'success', message: 'LED encendido.' },
-        );
-
-        return { ledOn: true, buzzerOn: false, active: true, current, flow, diagnostics };
+        ]);
       }
-      if (openSwitch) return switchOpenFailure();
+
+      const rc = collectorResistor.resistance;
+      if (rc <= 0) {
+        return fail([
+          { level: 'error', message: 'La resistencia de colector no tiene un valor válido.' },
+        ]);
+      }
+
+      if (voltage <= forwardVoltage + VCE_SAT) {
+        return fail([
+          {
+            level: 'error',
+            message: `La tensión de la ${sourceLabel} no supera la tensión directa del LED más la caída del transistor.`,
+          },
+        ]);
+      }
+
+      const demandedCurrent = (voltage - forwardVoltage - VCE_SAT) / rc;
+      const currentLimited = demandedCurrent > supplyLimit;
+      const current = currentLimited ? supplyLimit : demandedCurrent;
+
+      const maxCurrent = COMPONENT_BY_KIND[led.data.kind].maxCurrent ?? 0.02;
+      if (current > maxCurrent) {
+        const minimumResistance =
+          Math.ceil((voltage - forwardVoltage - VCE_SAT) / maxCurrent / 10) * 10;
+        return fail([
+          {
+            level: 'error',
+            message: `Corriente excesiva: el LED recibiría ${formatCurrent(current)} y su máximo es ${formatCurrent(maxCurrent)}. Podría dañarse; usa una resistencia de colector de al menos ${formatResistance(minimumResistance)}.`,
+          },
+        ]);
+      }
+
+      const collectorPower = current * current * rc;
+      if (collectorPower > maxPower) {
+        return fail([
+          {
+            level: 'error',
+            message: `Sobrecarga en la resistencia de colector: disiparía ${formatPower(collectorPower)} y su máximo es ${formatPower(maxPower)}. Usa una resistencia de mayor potencia o reduce la corriente.`,
+          },
+        ]);
+      }
+
+      const flow = buildFlow(true, potLinks);
+      const diagnostics: SimulationDiagnostic[] = [];
+
+      if (currentLimited) {
+        diagnostics.push({
+          level: 'warning',
+          message: `La fuente alcanzó su límite de ${formatCurrentLimit(supplyLimit)}: el LED lucirá con menos intensidad.`,
+        });
+      }
+
+      diagnostics.push(
+        {
+          level: 'success',
+          message:
+            'Transistor NPN en saturación: la base conduce y el colector-emisor actúa como interruptor cerrado.',
+        },
+        {
+          level: 'success',
+          message: currentLimited
+            ? `Corriente de colector: ${formatCurrent(current)} (limitada por la fuente).`
+            : `Corriente de colector: I = (${voltage} V − ${forwardVoltage} V − ${VCE_SAT} V) / ${rc} Ω = ${formatCurrent(current)}.`,
+        },
+        { level: 'success', message: 'LED encendido.' },
+      );
+
+      return { ledOn: true, buzzerOn: false, active: true, current, flow, diagnostics };
+    }
+
+    if (loadKind === 'BUZZER' && buzzer && buzzerTerm1 !== null && buzzerTerm2 !== null) {
+      if (buzzerResistance <= 0) {
+        return fail([
+          { level: 'error', message: 'El zumbador no tiene una resistencia interna válida.' },
+        ]);
+      }
+
+      const directlyAcrossCollector =
+        (buzzerTerm1 === positive && buzzerTerm2 === collector) ||
+        (buzzerTerm2 === positive && buzzerTerm1 === collector);
+
+      const collectorResistor = directlyAcrossCollector
+        ? undefined
+        : (buzzerTerm1 === collector
+            ? pairs.find((pair) => sameLink(pair.a, pair.b, positive, buzzerTerm2))
+            : undefined) ??
+          (buzzerTerm2 === collector
+            ? pairs.find((pair) => sameLink(pair.a, pair.b, positive, buzzerTerm1))
+            : undefined) ??
+          (buzzerTerm1 === positive
+            ? pairs.find((pair) => sameLink(pair.a, pair.b, buzzerTerm2, collector))
+            : undefined) ??
+          (buzzerTerm2 === positive
+            ? pairs.find((pair) => sameLink(pair.a, pair.b, buzzerTerm1, collector))
+            : undefined);
+
+      if (!directlyAcrossCollector && !collectorResistor) {
+        if (openSwitch) return switchOpenFailure();
+        return fail([
+          {
+            level: 'error',
+            message:
+              'El transistor conduce, pero el zumbador no está en un lazo de colector cerrado. Conecta el zumbador entre el colector y el positivo.',
+          },
+        ]);
+      }
+
+      const rc = collectorResistor?.resistance ?? 0;
+      if (rc < 0) {
+        return fail([
+          { level: 'error', message: 'La resistencia de colector no tiene un valor válido.' },
+        ]);
+      }
+
+      const totalResistance = buzzerResistance + rc;
+      const gainCurrent = TRANSISTOR_BETA * baseCurrent;
+      const rawCurrent = (voltage - VCE_SAT) / totalResistance;
+      const gainLimited = rawCurrent > gainCurrent;
+      const demandedCurrent = Math.min(rawCurrent, gainCurrent);
+      const currentLimited = demandedCurrent > supplyLimit;
+      const current = currentLimited ? supplyLimit : demandedCurrent;
+
+      const maxCurrent = buzzerDefinition.maxCurrent ?? 0.03;
+      const minCurrent = buzzerDefinition.minCurrent ?? 0.001;
+      if (current > maxCurrent) {
+        return fail([
+          {
+            level: 'error',
+            message: `Corriente excesiva: el zumbador recibiría ${formatCurrent(current)} y admite como máximo ${formatCurrent(maxCurrent)}. Añade una resistencia de colector o aumenta la resistencia de base.`,
+          },
+        ]);
+      }
+
+      if (rc > 0) {
+        const collectorPower = current * current * rc;
+        if (collectorPower > maxPower) {
+          return fail([
+            {
+              level: 'error',
+              message: `Sobrecarga en la resistencia de colector: disiparía ${formatPower(collectorPower)} y su máximo es ${formatPower(maxPower)}. Usa una resistencia de mayor potencia o reduce la corriente.`,
+            },
+          ]);
+        }
+      }
+
+      if (current < minCurrent) {
+        return fail([
+          {
+            level: 'warning',
+            message: `Corriente insuficiente: el zumbador recibe ${formatCurrent(current)} y necesita al menos ${formatCurrent(minCurrent)} para sonar.`,
+          },
+        ]);
+      }
+
+      const flow = buildFlow(true, [
+        ...potLinks,
+        {
+          from: pinKey(buzzer.id, 'terminal1'),
+          to: pinKey(buzzer.id, 'terminal2'),
+        },
+      ]);
+      const diagnostics: SimulationDiagnostic[] = [];
+
+      if (currentLimited) {
+        diagnostics.push({
+          level: 'warning',
+          message: `La fuente alcanzó su límite de ${formatCurrentLimit(supplyLimit)}: el zumbador sonará con menos intensidad.`,
+        });
+      }
+      if (gainLimited) {
+        diagnostics.push({
+          level: 'warning',
+          message: `La corriente del zumbador queda limitada por la ganancia del transistor: Ic = β · Ib ≈ ${formatCurrent(gainCurrent)}.`,
+        });
+      }
+
+      diagnostics.push(
+        {
+          level: 'success',
+          message:
+            'Transistor NPN en saturación: la base conduce y el colector-emisor actúa como interruptor cerrado.',
+        },
+        {
+          level: 'success',
+          message: currentLimited
+            ? `Corriente de colector: ${formatCurrent(current)} (limitada por la fuente).`
+            : `Corriente de colector: I = (${voltage} V − ${VCE_SAT} V) / ${formatResistance(totalResistance)} = ${formatCurrent(current)}.`,
+        },
+        { level: 'success', message: 'Zumbador activo.' },
+      );
+
+      return { ledOn: false, buzzerOn: true, active: true, current, flow, diagnostics };
+    }
+
+    return fail([
+      {
+        level: 'error',
+        message: 'El transistor requiere un LED o un zumbador en el colector en esta versión.',
+      },
+    ]);
+  }
+
+  /**
+   * Circuito sin LED con una carga resistiva (resistencia, potenciómetro o
+   * vaso de agua) conectada entre los terminales de la fuente.
+   */
+  function resistiveOnlyResult(): SimulationResult {
+    const candidates: SeriesCandidate[] = [];
+
+    if (resistor && resistorA && resistorB) {
+      candidates.push({ a: resistorA, b: resistorB, resistance, label: 'resistencia' });
+    }
+
+    for (const { node, used } of activePotentiometers) {
+      const potResistance = potentiometerResistance(node, used[0], used[1]);
+      if (potResistance <= 0) {
+        return fail([
+          {
+            level: 'error',
+            message:
+              'El cursor del potenciómetro está en un extremo: el tramo usado tiene 0 Ω. Mueve el cursor para limitar la corriente.',
+          },
+        ]);
+      }
+      const percent = Math.round(
+        clampUnit(node.data.position ?? DEFAULT_POTENTIOMETER_POSITION) * 100,
+      );
+      candidates.push({
+        a: nodeAt(node.id, used[0]),
+        b: nodeAt(node.id, used[1]),
+        resistance: potResistance,
+        label: 'potenciómetro',
+        internalLink: {
+          from: pinKey(node.id, used[0]),
+          to: pinKey(node.id, used[1]),
+        },
+        extra: {
+          level: 'info',
+          message: `Potenciómetro: cursor al ${percent} %; tramo usado ${formatResistance(potResistance)}.`,
+        },
+      });
+    }
+
+    let waterSensor: WaterSensorState | null = null;
+    if (waterGlass) {
+      const usedPins = usedPinsOf(waterGlass.id, liveEdges);
+      waterSensor = resolveWaterSensor(waterGlass, usedPins);
+      if (waterSensor.reason === 'too-many-pins') {
+        return fail([
+          {
+            level: 'error',
+            message:
+              'El vaso de agua admite solo dos electrodos conectados a la vez. Desconecta los demás.',
+          },
+        ]);
+      }
+      if (
+        waterSensor.conducting &&
+        waterSensor.resistance !== null &&
+        waterSensor.pinA &&
+        waterSensor.pinB
+      ) {
+        candidates.push({
+          a: nodeAt(waterGlass.id, waterSensor.pinA.id),
+          b: nodeAt(waterGlass.id, waterSensor.pinB.id),
+          resistance: waterSensor.resistance,
+          label: 'vaso de agua',
+          internalLink: {
+            from: pinKey(waterGlass.id, waterSensor.pinA.id),
+            to: pinKey(waterGlass.id, waterSensor.pinB.id),
+          },
+          extra: {
+            level: 'info',
+            message: describeWaterSensor(waterSensor, waterSensor.resistance),
+          },
+        });
+      }
+    }
+
+    if (candidates.length > 1) {
       return fail([
         {
           level: 'error',
           message:
-            'El transistor conduce, pero el LED no está en un lazo de colector cerrado. Conecta el LED entre el colector y el positivo con una resistencia en serie.',
+            'Esta versión solo admite un elemento resistivo como carga cuando no hay LED.',
         },
       ]);
     }
 
-    const rc = collectorResistor.resistance;
-    if (rc <= 0) {
-      return fail([
-        { level: 'error', message: 'La resistencia de colector no tiene un valor válido.' },
-      ]);
-    }
-
-    if (voltage <= forwardVoltage + VCE_SAT) {
+    const candidate = candidates[0];
+    if (!candidate) {
+      if (openSwitch) return switchOpenFailure();
+      if (waterSensor) {
+        const waterDiagnostic = waterSensorFailure(waterSensor);
+        if (waterDiagnostic) return fail([waterDiagnostic]);
+      }
+      if (activeCapacitors.length > 0) {
+        return fail([
+          {
+            level: 'warning',
+            message:
+              'El capacitor bloquea la corriente continua: se carga y después se comporta como un circuito abierto.',
+          },
+        ]);
+      }
       return fail([
         {
           level: 'error',
-          message: `La tensión de la ${sourceLabel} no supera la tensión directa del LED más la caída del transistor.`,
+          message:
+            'No hay ninguna carga en el circuito: añade un LED, un zumbador o un componente resistivo.',
         },
       ]);
     }
 
-    const demandedCurrent = (voltage - forwardVoltage - VCE_SAT) / rc;
+    if (candidate.a === candidate.b) {
+      return fail([
+        {
+          level: 'error',
+          message: 'La carga está puenteada por un cable y no conduce corriente.',
+        },
+      ]);
+    }
+
+    const acrossSource =
+      (candidate.a === positive && candidate.b === negative) ||
+      (candidate.a === negative && candidate.b === positive);
+    if (!acrossSource) {
+      if (openSwitch) return switchOpenFailure();
+      return fail([
+        {
+          level: 'error',
+          message: `Circuito abierto: no existe un camino cerrado entre el positivo y el negativo de la ${sourceLabel}.`,
+        },
+      ]);
+    }
+
+    if (candidate.resistance <= 0) {
+      return fail([
+        { level: 'error', message: 'El componente resistivo no tiene un valor válido.' },
+      ]);
+    }
+
+    const demandedCurrent = voltage / candidate.resistance;
     const currentLimited = demandedCurrent > supplyLimit;
     const current = currentLimited ? supplyLimit : demandedCurrent;
 
-    const maxCurrent = COMPONENT_BY_KIND[led.data.kind].maxCurrent ?? 0.02;
-    if (current > maxCurrent) {
-      const minimumResistance =
-        Math.ceil((voltage - forwardVoltage - VCE_SAT) / maxCurrent / 10) * 10;
+    const loadPower = current * current * candidate.resistance;
+    const maxPower = COMPONENT_BY_KIND.RESISTOR.maxPower ?? DEFAULT_RESISTOR_POWER;
+    if (loadPower > maxPower) {
       return fail([
         {
           level: 'error',
-          message: `Corriente excesiva: el LED recibiría ${formatCurrent(current)} y su máximo es ${formatCurrent(maxCurrent)}. Podría dañarse; usa una resistencia de colector de al menos ${formatResistance(minimumResistance)}.`,
+          message: `Sobrecarga en el componente resistivo: con ${formatCurrent(current)} disiparía ${formatPower(loadPower)} y su máximo es ${formatPower(maxPower)}. Podría sobrecalentarse; reduce la corriente o usa un componente de mayor potencia.`,
         },
       ]);
     }
 
-    const collectorPower = current * current * rc;
-    if (collectorPower > maxPower) {
-      return fail([
-        {
-          level: 'error',
-          message: `Sobrecarga en la resistencia de colector: disiparía ${formatPower(collectorPower)} y su máximo es ${formatPower(maxPower)}. Usa una resistencia de mayor potencia o reduce la corriente.`,
-        },
-      ]);
-    }
-
-    const flow = buildFlow(true, potLinks);
-    const diagnostics: SimulationDiagnostic[] = [];
+    const flow = buildFlow(false, candidate.internalLink ? [candidate.internalLink] : []);
+    const diagnostics: SimulationDiagnostic[] = candidate.extra ? [candidate.extra] : [];
 
     if (currentLimited) {
       diagnostics.push({
         level: 'warning',
-        message: `La fuente alcanzó su límite de ${formatCurrentLimit(supplyLimit)}: el LED lucirá con menos intensidad.`,
+        message: `La fuente alcanzó su límite de ${formatCurrentLimit(supplyLimit)}: el circuito demanda ${formatCurrent(demandedCurrent)}.`,
       });
     }
 
     diagnostics.push(
       {
         level: 'success',
-        message:
-          'Transistor NPN en saturación: la base conduce y el colector-emisor actúa como interruptor cerrado.',
+        message: `Circuito cerrado correctamente: ${sourceLabel} → ${candidate.label} → negativo.`,
       },
       {
         level: 'success',
         message: currentLimited
-          ? `Corriente de colector: ${formatCurrent(current)} (limitada por la fuente).`
-          : `Corriente de colector: I = (${voltage} V − ${forwardVoltage} V − ${VCE_SAT} V) / ${rc} Ω = ${formatCurrent(current)}.`,
+          ? `Corriente entregada: ${formatCurrent(current)} (limitada por la fuente).`
+          : `Corriente calculada: I = ${formatVoltage(voltage)} / ${formatResistance(candidate.resistance)} = ${formatCurrent(current)}.`,
       },
-      { level: 'success', message: 'LED encendido.' },
     );
 
-    return { ledOn: true, buzzerOn: false, active: true, current, flow, diagnostics };
+    return { ledOn: false, buzzerOn: false, active: true, current, flow, diagnostics };
   }
 
   function seriesResult(candidate: SeriesCandidate): SimulationResult {
@@ -1171,4 +1555,45 @@ export function simulateCircuit({ nodes, edges }: CircuitSnapshot): SimulationRe
 
     return { ledOn: true, buzzerOn, active: true, current, flow, diagnostics };
   }
+}
+
+/** Construye el estado individual de LED y zumbadores a partir del resultado global. */
+function buildActuatorStates(
+  nodes: CircuitNode[],
+  result: SimulationResult,
+): Record<string, ActuatorState> {
+  const actuators: Record<string, ActuatorState> = {};
+
+  for (const node of nodes) {
+    if (node.data.kind === 'LED') {
+      const on = result.ledOn;
+      actuators[node.id] = {
+        kind: 'LED',
+        nodeId: node.id,
+        on,
+        current: on ? result.current : 0,
+        voltage: on ? findLedColor(node.data.ledColor).forwardVoltage : 0,
+        diagnostics: on ? [{ level: 'success', message: 'LED encendido.' }] : [],
+      };
+    } else if (node.data.kind === 'BUZZER') {
+      const on = result.buzzerOn;
+      const definition = COMPONENT_BY_KIND.BUZZER;
+      const resistance = node.data.resistance ?? definition.resistance ?? DEFAULT_BUZZER_RESISTANCE;
+      actuators[node.id] = {
+        kind: 'BUZZER',
+        nodeId: node.id,
+        on,
+        current: on ? result.current : 0,
+        voltage: on && result.current !== null ? result.current * resistance : 0,
+        diagnostics: on ? [{ level: 'success', message: 'Zumbador activo.' }] : [],
+      };
+    }
+  }
+
+  return actuators;
+}
+
+export function simulateCircuit(snapshot: CircuitSnapshot): SimulationResult {
+  const result = simulateCore(snapshot);
+  return { ...result, actuators: buildActuatorStates(snapshot.nodes, result) };
 }

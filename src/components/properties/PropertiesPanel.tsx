@@ -5,6 +5,8 @@ import {
   DEFAULT_POTENTIOMETER_POSITION,
   DEFAULT_POTENTIOMETER_RESISTANCE,
   DEFAULT_RESISTOR_POWER,
+  DEFAULT_WATER_LEVEL,
+  DEFAULT_WATER_THRESHOLD,
   describePin,
   findLedColor,
   formatCapacitance,
@@ -21,6 +23,7 @@ import {
   RESISTOR_TOLERANCES,
 } from '../../circuit/resistor-colors';
 import { findWireColor, WIRE_COLORS } from '../../circuit/wires';
+import { isElectrodeSubmerged } from '../../circuit/water-sensor';
 import { COMPONENT_SYMBOLS } from '../library/component-symbols';
 import { useEditorStore } from '../../store/editor-store';
 
@@ -33,6 +36,8 @@ export function PropertiesPanel() {
   const setTolerance = useEditorStore((state) => state.setTolerance);
   const toggleSwitch = useEditorStore((state) => state.toggleSwitch);
   const setPotentiometerPosition = useEditorStore((state) => state.setPotentiometerPosition);
+  const setWaterLevel = useEditorStore((state) => state.setWaterLevel);
+  const setAlarmThreshold = useEditorStore((state) => state.setAlarmThreshold);
   const onNodesChange = useEditorStore((state) => state.onNodesChange);
   const onEdgesChange = useEditorStore((state) => state.onEdgesChange);
   const setEdgeColor = useEditorStore((state) => state.setEdgeColor);
@@ -55,6 +60,20 @@ export function PropertiesPanel() {
   const potentiometerTotal =
     selectedNode?.data.resistance ?? DEFAULT_POTENTIOMETER_RESISTANCE;
   const selectedSwitchClosed = nodeKind === 'SWITCH' ? (selectedNode?.data.closed ?? false) : false;
+  const waterLevel = Math.min(
+    100,
+    Math.max(0, selectedNode?.data.nivelAgua ?? DEFAULT_WATER_LEVEL),
+  );
+  const waterThreshold = Math.min(
+    100,
+    Math.max(0, selectedNode?.data.umbralAlarma ?? DEFAULT_WATER_THRESHOLD),
+  );
+  const waterPins = COMPONENT_BY_KIND.WATER_GLASS.pins;
+  const surfaceOffset = waterPins.find((pin) => pin.id === 'surfaceLeft')?.offset ?? 0.5;
+  const deepOffset = waterPins.find((pin) => pin.id === 'deepLeft')?.offset ?? 0.78;
+  const surfaceSubmerged = isElectrodeSubmerged(surfaceOffset, waterLevel);
+  const deepSubmerged = isElectrodeSubmerged(deepOffset, waterLevel);
+  const sensorAlarm = waterLevel < waterThreshold;
   const selectedEdgeColor = selectedEdge ? findWireColor(selectedEdge.data?.wireColor) : null;
   const selectedTolerance =
     selectedNode && selectedNode.data.kind === 'RESISTOR'
@@ -189,11 +208,88 @@ export function PropertiesPanel() {
             </p>
           )}
 
-          {nodeKind === 'WATER_GLASS' && (
-            <p className="text-[10px] leading-relaxed text-slate-600">
-              Conecta dos electrodos: cuanto más profundos estén, menor será la resistencia del
-              agua. Doble clic sobre el valor para ajustar la resistencia base.
-            </p>
+          {nodeKind === 'WATER_GLASS' && selectedNode && (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Estado del sensor
+                </p>
+                <div className="grid grid-cols-4 gap-1 rounded-md border border-slate-800 bg-slate-900 px-1.5 py-2 text-center text-[10px] leading-tight">
+                  <div>
+                    <p className="text-slate-500">Nivel</p>
+                    <p className="font-mono text-slate-200">{Math.round(waterLevel)} %</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Superficie</p>
+                    <p className={surfaceSubmerged ? 'text-sky-300' : 'text-slate-500'}>
+                      {surfaceSubmerged ? 'Sumergida' : 'No sumergida'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Fondo</p>
+                    <p className={deepSubmerged ? 'text-sky-300' : 'text-slate-500'}>
+                      {deepSubmerged ? 'Sumergido' : 'No sumergido'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Estado</p>
+                    <p className={sensorAlarm ? 'text-amber-300' : 'text-emerald-300'}>
+                      {sensorAlarm ? 'Alarma' : 'Normal'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  <span>Nivel de agua</span>
+                  <span className="font-mono text-sky-300">{Math.round(waterLevel)} %</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(waterLevel)}
+                  onChange={(event) => setWaterLevel(selectedNode.id, Number(event.target.value))}
+                  aria-label="Nivel de agua"
+                  className="w-full accent-sky-500"
+                />
+                <div className="flex items-center justify-between font-mono text-[10px] text-slate-500">
+                  <span>0 %</span>
+                  <span>100 %</span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  <span>Umbral de detección</span>
+                  <span className="font-mono text-amber-300">{Math.round(waterThreshold)} %</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(waterThreshold)}
+                  onChange={(event) =>
+                    setAlarmThreshold(selectedNode.id, Number(event.target.value))
+                  }
+                  aria-label="Umbral de detección de nivel bajo"
+                  className="w-full accent-amber-500"
+                />
+                <div className="flex items-center justify-between font-mono text-[10px] text-slate-500">
+                  <span>0 %</span>
+                  <span>100 %</span>
+                </div>
+              </div>
+
+              <p className="text-[10px] leading-relaxed text-slate-600">
+                El sensor conduce si el nivel alcanza el umbral y hay dos electrodos sumergidos. La
+                resistencia depende de la profundidad de los electrodos y del nivel; doble clic
+                sobre el valor en el lienzo ajusta la resistencia base.
+              </p>
+            </div>
           )}
 
           {nodeKind === 'CAPACITOR' && (
@@ -415,6 +511,10 @@ export function PropertiesPanel() {
             </p>
             {COMPONENT_BY_KIND[selectedNode.data.kind].pins.map((pin) => {
               const connected = connectedPins.has(pin.id);
+              const submerged =
+                nodeKind === 'WATER_GLASS'
+                  ? isElectrodeSubmerged(pin.offset ?? 0.5, waterLevel)
+                  : null;
               return (
                 <div
                   key={pin.id}
@@ -424,7 +524,18 @@ export function PropertiesPanel() {
                     <span className="grid size-5 place-items-center rounded bg-slate-950 font-mono text-[10px] font-semibold text-slate-400 ring-1 ring-slate-800">
                       {pin.shortLabel}
                     </span>
-                    <span className="text-[11px] text-slate-300">{pin.label}</span>
+                    <div>
+                      <span className="text-[11px] text-slate-300">{pin.label}</span>
+                      {submerged !== null && (
+                        <p
+                          className={`text-[9px] leading-none ${
+                            submerged ? 'text-sky-300' : 'text-slate-600'
+                          }`}
+                        >
+                          {submerged ? 'Sumergido' : 'Fuera del agua'}
+                        </p>
+                      )}
+                    </div>
                   </div>
                   <span
                     className={`flex items-center gap-1.5 text-[10px] ${
@@ -434,7 +545,7 @@ export function PropertiesPanel() {
                     <span
                       className={`size-1.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-slate-600'}`}
                     />
-                    {connected ? 'Conectado' : 'Libre'}
+                    {connected ? 'Conectado' : 'Sin conectar'}
                   </span>
                 </div>
               );

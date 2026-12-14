@@ -291,4 +291,68 @@ describe('transistor NPN', () => {
       result.diagnostics.some((diagnostic) => diagnostic.message.includes('divisor de base')),
     ).toBe(true);
   });
+
+  function waterAlarmCircuit(options: {
+    level: number;
+    threshold?: number;
+    load: 'LED' | 'BUZZER';
+  }) {
+    const loadNode =
+      options.load === 'LED'
+        ? component('led', 'LED', { ledColor: 'blue' })
+        : component('buzzer', 'BUZZER');
+    return {
+      nodes: [
+        component('source', 'BATTERY', { voltage: 3.7 }),
+        component('transistor', 'NPN_TRANSISTOR'),
+        loadNode,
+        component('rup', 'RESISTOR', { resistance: 100_000 }),
+        component('water', 'WATER_GLASS', {
+          resistance: 10_000,
+          nivelAgua: options.level,
+          umbralAlarma: options.threshold ?? 50,
+        }),
+      ],
+      edges: [
+        wire('e1', 'source', 'positive', options.load === 'LED' ? 'led' : 'buzzer', options.load === 'LED' ? 'anode' : 'terminal1'),
+        wire('e2', options.load === 'LED' ? 'led' : 'buzzer', options.load === 'LED' ? 'cathode' : 'terminal2', 'transistor', 'collector'),
+        wire('e3', 'transistor', 'emitter', 'source', 'negative'),
+        wire('e4', 'source', 'positive', 'rup', 'terminal1'),
+        wire('e5', 'rup', 'terminal2', 'transistor', 'base'),
+        wire('e6', 'transistor', 'base', 'water', 'deepLeft'),
+        wire('e7', 'water', 'deepRight', 'transistor', 'emitter'),
+      ],
+    };
+  }
+
+  it('controla un LED con el vaso de agua como sensor de nivel', () => {
+    const full = simulateCircuit(waterAlarmCircuit({ level: 100, load: 'LED' }));
+    expect(full.ledOn).toBe(false);
+    expect(
+      full.diagnostics.some((diagnostic) => diagnostic.message.includes('divisor de base')),
+    ).toBe(true);
+
+    const empty = simulateCircuit(waterAlarmCircuit({ level: 49, load: 'LED' }));
+    expect(empty.ledOn).toBe(true);
+    expect(empty.current).toBeCloseTo(100 * ((3.7 - 0.7) / 100_000), 6);
+  });
+
+  it('controla un zumbador con el vaso de agua como sensor de nivel y umbral', () => {
+    const atThreshold = simulateCircuit(waterAlarmCircuit({ level: 50, load: 'BUZZER' }));
+    expect(atThreshold.buzzerOn).toBe(false);
+
+    const belowThreshold = simulateCircuit(waterAlarmCircuit({ level: 49, load: 'BUZZER' }));
+    expect(belowThreshold.buzzerOn).toBe(true);
+    expect(belowThreshold.active).toBe(true);
+    expect(belowThreshold.current).toBeCloseTo(100 * ((3.7 - 0.7) / 100_000), 6);
+    expect(belowThreshold.actuators?.buzzer).toMatchObject({
+      kind: 'BUZZER',
+      on: true,
+    });
+
+    const lowerThreshold = simulateCircuit(
+      waterAlarmCircuit({ level: 25, threshold: 20, load: 'BUZZER' }),
+    );
+    expect(lowerThreshold.buzzerOn).toBe(false);
+  });
 });

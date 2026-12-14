@@ -67,6 +67,13 @@ describe('dc-simulator', () => {
     expect(result.ledOn).toBe(true);
     expect(result.current).toBeCloseTo(0.007, 5);
     expect(result.diagnostics.at(-1)?.message).toBe('LED encendido.');
+    expect(result.actuators?.led).toMatchObject({
+      kind: 'LED',
+      nodeId: 'led',
+      on: true,
+      voltage: 2,
+    });
+    expect(result.actuators?.led?.current).toBeCloseTo(0.007, 5);
   });
 
   it('indica el sentido de la corriente en cada cable', () => {
@@ -185,6 +192,91 @@ describe('dc-simulator', () => {
     expect(result.ledOn).toBe(false);
     expect(
       result.diagnostics.some((diagnostic) => diagnostic.message.includes('Cortocircuito')),
+    ).toBe(true);
+  });
+
+  it('avisa de cortocircuito aunque solo haya una pila', () => {
+    const result = simulateCircuit({
+      nodes: [component('battery', 'BATTERY')],
+      edges: [wire('short', 'battery', 'positive', 'battery', 'negative')],
+    });
+
+    expect(result.ledOn).toBe(false);
+    expect(
+      result.diagnostics.some((diagnostic) => diagnostic.message.includes('Cortocircuito')),
+    ).toBe(true);
+  });
+
+  it('avisa de cortocircuito con un zumbador conectado', () => {
+    const result = simulateCircuit({
+      nodes: [
+        component('battery', 'BATTERY'),
+        component('buzzer', 'BUZZER'),
+      ],
+      edges: [
+        wire('e1', 'battery', 'positive', 'buzzer', 'terminal1'),
+        wire('e2', 'buzzer', 'terminal2', 'battery', 'negative'),
+        wire('short', 'battery', 'positive', 'battery', 'negative'),
+      ],
+    });
+
+    expect(result.buzzerOn).toBe(false);
+    expect(
+      result.diagnostics.some((diagnostic) => diagnostic.message.includes('Cortocircuito')),
+    ).toBe(true);
+  });
+
+  it('simula un circuito sin LED con una resistencia como carga', () => {
+    const result = simulateCircuit({
+      nodes: [
+        component('battery', 'BATTERY'),
+        component('resistor', 'RESISTOR', { resistance: 1000 }),
+      ],
+      edges: [
+        wire('e1', 'battery', 'positive', 'resistor', 'terminal1'),
+        wire('e2', 'resistor', 'terminal2', 'battery', 'negative'),
+      ],
+    });
+
+    expect(result.ledOn).toBe(false);
+    expect(result.active).toBe(true);
+    expect(result.current).toBeCloseTo(9 / 1000, 6);
+    expect(result.flow).toEqual({ e1: 'forward', e2: 'forward' });
+    expect(result.actuators).toEqual({});
+    expect(
+      result.diagnostics.some((diagnostic) => diagnostic.message.includes('Corriente calculada')),
+    ).toBe(true);
+  });
+
+  it('advierte de sobrecarga en una resistencia sin LED', () => {
+    const result = simulateCircuit({
+      nodes: [
+        component('battery', 'BATTERY'),
+        component('resistor', 'RESISTOR', { resistance: 10 }),
+      ],
+      edges: [
+        wire('e1', 'battery', 'positive', 'resistor', 'terminal1'),
+        wire('e2', 'resistor', 'terminal2', 'battery', 'negative'),
+      ],
+    });
+
+    expect(result.active).toBe(false);
+    expect(
+      result.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes('Sobrecarga en el componente resistivo'),
+      ),
+    ).toBe(true);
+  });
+
+  it('avisa si no hay ninguna carga en el circuito', () => {
+    const result = simulateCircuit({
+      nodes: [component('battery', 'BATTERY')],
+      edges: [],
+    });
+
+    expect(result.active).toBe(false);
+    expect(
+      result.diagnostics.some((diagnostic) => diagnostic.message.includes('ninguna carga')),
     ).toBe(true);
   });
 

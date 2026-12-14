@@ -8,6 +8,8 @@ import {
   COMPONENT_BY_KIND,
   DEFAULT_CAPACITANCE,
   DEFAULT_POTENTIOMETER_POSITION,
+  DEFAULT_WATER_LEVEL,
+  DEFAULT_WATER_THRESHOLD,
   findLedColor,
   formatCapacitance,
   formatCurrentLimit,
@@ -21,7 +23,8 @@ import {
 } from '../../circuit/catalog';
 import type { PinDefinition, VisualPinSide } from '../../circuit/catalog';
 import { DEFAULT_TOLERANCE, getResistorBands } from '../../circuit/resistor-colors';
-import { COMPONENT_SYMBOLS } from '../library/component-symbols';
+import { clampWaterPercent, isElectrodeSubmerged } from '../../circuit/water-sensor';
+import { COMPONENT_SYMBOLS, WaterGlassLevelSymbol } from '../library/component-symbols';
 import { useEditorStore } from '../../store/editor-store';
 import type { CircuitNode } from '../../types';
 
@@ -86,6 +89,17 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
   const ledColor = findLedColor(data.ledColor);
   const flipped = data.flipped ?? false;
   const rotation = data.rotation ?? 0;
+  const waterLevel = isWater ? clampWaterPercent(data.nivelAgua ?? DEFAULT_WATER_LEVEL) : 100;
+  const waterThreshold = isWater
+    ? clampWaterPercent(data.umbralAlarma ?? DEFAULT_WATER_THRESHOLD)
+    : DEFAULT_WATER_THRESHOLD;
+  const submergedPinIds = new Set(
+    isWater
+      ? definition.pins
+          .filter((pin) => isElectrodeSubmerged(pin.offset ?? 0.5, waterLevel))
+          .map((pin) => pin.id)
+      : [],
+  );
   const bands = isResistor
     ? getResistorBands(resistance, data.tolerance ?? DEFAULT_TOLERANCE)
     : [];
@@ -300,15 +314,20 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
             : isVerticalSide
               ? { top: `${offset * 100}%` }
               : { left: `${offset * 100}%` };
+        const submerged = isWater && submergedPinIds.has(pin.id);
         return (
           <Handle
             key={pin.id}
             id={pin.id}
             type="source"
             position={POSITION_BY_SIDE[side]}
-            title={`${pin.label} (${pin.shortLabel})`}
+            title={`${pin.label} (${pin.shortLabel})${
+              isWater ? (submerged ? ' · sumergido' : ' · fuera del agua') : ''
+            }`}
             style={style}
-            className="!size-4 !border-2 !border-slate-950 !bg-slate-400 transition-colors hover:!bg-emerald-400 lg:!size-2.5"
+            className={`!size-4 !border-2 !border-slate-950 transition-colors hover:!bg-emerald-400 lg:!size-2.5 ${
+              submerged ? '!bg-sky-400' : '!bg-slate-400'
+            }`}
           />
         );
       })}
@@ -327,29 +346,47 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
           <span
             key={`${pin.id}-label`}
             style={style}
-            className={`pointer-events-none absolute font-mono text-[10px] font-semibold text-slate-500 ${LABEL_POSITION_CLASS[side]}`}
+            className={`pointer-events-none absolute font-mono text-[10px] font-semibold ${
+              isWater && submergedPinIds.has(pin.id) ? 'text-sky-300' : 'text-slate-500'
+            } ${LABEL_POSITION_CLASS[side]}`}
           >
             {pin.shortLabel}
           </span>
         );
       })}
 
-      <div
-        style={symbolStyle}
-        className={
-          isLed
-            ? undefined
-            : isSwitch && !isClosed
-              ? 'text-slate-500'
-              : isBuzzer && buzzerOn
-                ? 'animate-pulse text-amber-300'
-                : 'text-emerald-400'
-        }
-      >
-        <Symbol />
-      </div>
+      {isWater ? (
+        <div style={symbolStyle} className="text-sky-400">
+          <WaterGlassLevelSymbol
+            level={waterLevel}
+            threshold={waterThreshold}
+            submergedPins={submergedPinIds}
+          />
+        </div>
+      ) : (
+        <div
+          style={symbolStyle}
+          className={
+            isLed
+              ? undefined
+              : isSwitch && !isClosed
+                ? 'text-slate-500'
+                : isBuzzer && buzzerOn
+                  ? 'animate-pulse text-amber-300'
+                  : 'text-emerald-400'
+          }
+        >
+          <Symbol />
+        </div>
+      )}
 
       <p className="text-center text-[11px] font-medium leading-tight text-slate-200">{definition.name}</p>
+
+      {isWater && (
+        <p className="font-mono text-[10px] leading-none text-sky-300/80">
+          Nivel {Math.round(waterLevel)} %
+        </p>
+      )}
 
       {isLed && (
         <p

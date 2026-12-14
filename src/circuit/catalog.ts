@@ -76,6 +76,12 @@ export const DEFAULT_RESISTOR_POWER = 0.25;
 /** Resistencia típica del agua entre dos cables sumergidos. */
 export const DEFAULT_WATER_RESISTANCE = 10_000;
 
+/** Nivel de agua inicial del vaso, en porcentaje. */
+export const DEFAULT_WATER_LEVEL = 100;
+
+/** Umbral de detección de nivel bajo, en porcentaje. */
+export const DEFAULT_WATER_THRESHOLD = 50;
+
 /** Resistencia total por defecto de un potenciómetro. */
 export const DEFAULT_POTENTIOMETER_RESISTANCE = 10_000;
 
@@ -182,12 +188,12 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   {
     kind: 'WATER_GLASS',
     name: 'Vaso de agua',
-    spec: 'Electrodos a distintas profundidades · resistencia ajustable',
+    spec: 'Sensor de nivel · electrodos a distintas profundidades',
     resistance: DEFAULT_WATER_RESISTANCE,
     pins: [
-      { id: 'surfaceLeft', label: 'Superficie izquierda', shortLabel: 'Si', side: 'left', offset: 0.3 },
+      { id: 'surfaceLeft', label: 'Superficie izquierda', shortLabel: 'Si', side: 'left', offset: 0.5 },
       { id: 'deepLeft', label: 'Fondo izquierdo', shortLabel: 'Fi', side: 'left', offset: 0.78 },
-      { id: 'surfaceRight', label: 'Superficie derecha', shortLabel: 'Sd', side: 'right', offset: 0.3 },
+      { id: 'surfaceRight', label: 'Superficie derecha', shortLabel: 'Sd', side: 'right', offset: 0.5 },
       { id: 'deepRight', label: 'Fondo derecho', shortLabel: 'Fd', side: 'right', offset: 0.78 },
     ],
   },

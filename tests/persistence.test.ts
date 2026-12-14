@@ -112,6 +112,46 @@ describe('serialización de simulaciones', () => {
     expect(parsed?.nodes[0].data.tolerance).toBe(5);
   });
 
+  it('añade nivel y umbral por defecto a los vasos de agua antiguos', () => {
+    const legacy = {
+      projectName: 'Vaso antiguo',
+      nodes: [
+        {
+          id: 'water',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'WATER_GLASS' },
+        },
+      ],
+      edges: [],
+    };
+
+    const parsed = parseSimulation(JSON.stringify(legacy));
+
+    expect(parsed?.nodes[0].data.nivelAgua).toBe(100);
+    expect(parsed?.nodes[0].data.umbralAlarma).toBe(50);
+  });
+
+  it('conserva el nivel y el umbral del vaso de agua al guardar', () => {
+    const withWater: SimulationSnapshot = {
+      projectName: 'Sensor',
+      nodes: [
+        {
+          id: 'water',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'WATER_GLASS', nivelAgua: 40, umbralAlarma: 30 },
+        },
+      ],
+      edges: [],
+    };
+
+    const parsed = parseSimulation(serializeSimulation(withWater));
+
+    expect(parsed?.nodes[0].data.nivelAgua).toBe(40);
+    expect(parsed?.nodes[0].data.umbralAlarma).toBe(30);
+  });
+
   it('rechaza cables que apuntan a componentes inexistentes', () => {
     const danglingEdge = {
       nodes: [

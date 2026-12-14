@@ -1,5 +1,10 @@
 import type { Edge } from '@xyflow/react';
-import { isComponentKind } from '../circuit/catalog';
+import {
+  DEFAULT_WATER_LEVEL,
+  DEFAULT_WATER_THRESHOLD,
+  isComponentKind,
+} from '../circuit/catalog';
+import { clampWaterPercent } from '../circuit/water-sensor';
 import type { CircuitNode, ComponentKind } from '../types';
 
 const DB_NAME = 'electrosim';
@@ -82,6 +87,26 @@ function normalizeLegacyNode(value: unknown): unknown {
   return { ...node, data: { ...data, kind: mapped } };
 }
 
+/** Completa los valores por defecto de sensores guardados en versiones anteriores. */
+function normalizeWaterNode(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const node = value as { data?: unknown };
+  if (!node.data || typeof node.data !== 'object') return value;
+  const data = node.data as { kind?: unknown; nivelAgua?: unknown; umbralAlarma?: unknown };
+  if (data.kind !== 'WATER_GLASS') return value;
+
+  const nivelAgua =
+    typeof data.nivelAgua === 'number' && Number.isFinite(data.nivelAgua)
+      ? clampWaterPercent(data.nivelAgua)
+      : DEFAULT_WATER_LEVEL;
+  const umbralAlarma =
+    typeof data.umbralAlarma === 'number' && Number.isFinite(data.umbralAlarma)
+      ? clampWaterPercent(data.umbralAlarma)
+      : DEFAULT_WATER_THRESHOLD;
+
+  return { ...node, data: { ...data, nivelAgua, umbralAlarma } };
+}
+
 function isValidNode(value: unknown): value is CircuitNode {
   if (!value || typeof value !== 'object') return false;
   const node = value as Partial<CircuitNode>;
@@ -118,7 +143,7 @@ export function parseSimulation(json: string): SimulationSnapshot | null {
     const parsed = JSON.parse(json) as Partial<SimulationSnapshot> | null;
     if (!parsed || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) return null;
 
-    const nodes = parsed.nodes.map(normalizeLegacyNode);
+    const nodes = parsed.nodes.map((node) => normalizeWaterNode(normalizeLegacyNode(node)));
     const edges = parsed.edges;
     if (!nodes.every(isValidNode) || !edges.every(isValidEdge)) return null;
 

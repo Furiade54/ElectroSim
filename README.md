@@ -46,7 +46,7 @@ La app se puede instalar y usar sin conexión. Incluye un **manifest** (`public/
 ## Interfaz
 
 - **Barra superior:** nombre del proyecto, indicador de estado, gestor de **simulaciones guardadas** y botones PLAY / STOP.
-- **Panel izquierdo:** biblioteca con buscador por nombre y batería (9 V por defecto), fuente de poder (12 V y 1 A por defecto), resistencia (1 kΩ por defecto), potenciómetro (10 kΩ por defecto), capacitor (100 µF por defecto), zumbador (1 kΩ interno por defecto), LED, transistor NPN, interruptor y vaso de agua.
+- **Panel izquierdo:** biblioteca con buscador por nombre y batería (9 V por defecto), fuente de poder (12 V y 1 A por defecto), resistencia (1 kΩ por defecto), potenciómetro (10 kΩ por defecto), capacitor (100 µF por defecto), zumbador (1 kΩ interno por defecto), LED, transistor NPN, interruptor y vaso de agua (sensor de nivel, 100 % por defecto).
 - **Área central:** lienzo con cuadrícula, controles de zoom y estado vacío.
 - **Panel derecho:** propiedades del componente seleccionado.
 - **Panel inferior:** dos pestañas: **Consola** con los mensajes de simulación y **Conexiones** con la lista de cables activos y los terminales que unen.
@@ -71,10 +71,10 @@ PLAY analiza el circuito, valida las conexiones y enciende el LED si el circuito
 - La fuente de poder permite ajustar el voltaje y el límite de corriente con doble clic sobre cada valor; se admiten formatos como `12V` o `500mA`. Por defecto entrega 12 V con un límite de 1 A.
 - El transistor NPN tiene tres terminales: base (`B`), colector (`C`) y emisor (`E`). Puede orientarse con **Espejo** y **Rotar 90°** como el resto de componentes.
 - El interruptor es un control **ON/OFF** visual y empieza abierto (OFF). Al cambiarlo se comporta como un cable (ON) o interrumpe el paso de corriente (OFF). Si la simulación está en marcha, el cambio se aplica **en vivo**, sin necesidad de volver a pulsar PLAY.
-- El vaso de agua tiene **cuatro electrodos** a distintas profundidades (superficie y fondo, a cada lado). Conecta dos de ellos: cuanto más profundos, mayor es el área en contacto con el agua y menor la resistencia. La resistencia base (10 kΩ por defecto) se ajusta con doble clic y representa la salinidad del agua.
+- El vaso de agua es un **sensor de nivel** con **cuatro electrodos** a distintas profundidades (superficie al 50 % y fondo al 78 %). En Propiedades tiene dos sliders: **Nivel de agua** (0–100 %, 100 % por defecto) y **Umbral de detección** (0–100 %, 50 % por defecto), además del indicador **Estado del sensor** (Nivel / Superficie / Fondo / Normal o Alarma). Un electrodo solo conduce si está sumergido, y el sensor no conduce si el nivel queda por debajo del umbral. La resistencia depende de la profundidad de los electrodos usados y del nivel; la resistencia base (10 kΩ por defecto) se ajusta con doble clic y representa la salinidad del agua. En el lienzo se dibujan nivel, umbral y electrodos sumergidos.
 - El potenciómetro es una **resistencia variable** de tres terminales: extremos (`1` y `2`) y cursor (`W`). Arrastra el control deslizante sobre el componente (o usa el de Propiedades) para mover el cursor. Conecta el cursor y un extremo para usarlo como reóstato; conecta ambos extremos para usar la resistencia total. La resistencia total (10 kΩ por defecto) se ajusta con doble clic.
 - El capacitor tiene dos terminales. Doble clic sobre su valor para ajustar la capacitancia; se admiten formatos como `100uF`, `0,1mF`, `10nF` o `1F` (sin sufijo se asume µF). Por defecto es de 100 µF.
-- El zumbador tiene dos terminales y una resistencia interna ajustable (1 kΩ por defecto) con doble clic. Suena si la corriente está entre 1 mA y 30 mA: puede conectarse solo entre el positivo y el negativo de la fuente, o en serie con un LED. En el lienzo muestra **Zumbando** mientras la simulación está activa.
+- El zumbador tiene dos terminales y una resistencia interna ajustable (1 kΩ por defecto) con doble clic. Suena si la corriente está entre 1 mA y 30 mA: puede conectarse solo entre el positivo y el negativo de la fuente, en serie con un LED o controlado por un transistor NPN como carga de colector. En el lienzo muestra **Zumbando** mientras la simulación está activa.
 - Con el componente seleccionado, los controles **Espejo** y **Rotar 90°** de Propiedades cambian el lado de los pines (izquierda/derecha o arriba/abajo).
 - Con un LED seleccionado, la paleta **Color del LED** permite elegir entre rojo, verde, ámbar, azul y blanco. Cada color tiene su propia tensión directa (Vf), que se usa en la simulación.
 
@@ -102,7 +102,8 @@ Los pines se muestran como puntos en los laterales de cada componente y el panel
 
 El motor DC simplificado ([dc-simulator.ts](src/simulation/analog/dc-simulator.ts)) une los pines conectados por cables en nodos eléctricos y comprueba la topología resultante:
 
-- Que exista una fuente de alimentación (batería o fuente de poder) y un LED. En un circuito en serie se admite un elemento resistivo (resistencia, vaso de agua o potenciómetro); con un transistor NPN se admiten hasta dos (base y colector).
+- Que exista una fuente de alimentación y una carga: un LED, un zumbador o un elemento resistivo (resistencia, potenciómetro o vaso de agua) como carga principal. Con un LED en serie se admite un elemento resistivo; con un transistor NPN se admiten hasta dos (base y colector) y el transistor puede controlar un LED o un zumbador.
+- El vaso de agua conduce solo si tiene dos electrodos conectados y sumergidos y el nivel alcanza el umbral configurado; su resistencia varía con la profundidad de los electrodos y el nivel.
 - Que el circuito esté cerrado; si hay un interruptor abierto, la consola lo indica y no circula corriente, pero la simulación **sigue activa** para que puedas cerrarlo y ver el efecto al instante.
 - Que no haya un **capacitor en serie**: en corriente continua se carga y después se comporta como un circuito abierto, por lo que el LED permanece apagado y la consola lo explica. Un capacitor conectado en paralelo no afecta al circuito en serie.
 - Que no haya un cortocircuito directo entre el positivo y el negativo de la fuente.

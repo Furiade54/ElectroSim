@@ -16,6 +16,18 @@ export interface SimulationDiagnostic {
 /** Sentido de la corriente en cada cable respecto a su origen y destino. */
 export type EdgeFlow = Record<string, 'forward' | 'reverse'>;
 
+export type ActuatorKind = 'LED' | 'BUZZER';
+
+/** Estado eléctrico individual de un actuador, extensible a nuevos tipos. */
+export interface ActuatorState {
+  kind: ActuatorKind;
+  nodeId: string;
+  on: boolean;
+  current: number | null;
+  voltage: number | null;
+  diagnostics: SimulationDiagnostic[];
+}
+
 export interface SimulationOutcome {
   ledOn: boolean;
   buzzerOn: boolean;
@@ -23,6 +35,8 @@ export interface SimulationOutcome {
   active: boolean;
   current: number | null;
   flow: EdgeFlow;
+  /** Estados por actuador (clave = id del componente). */
+  actuators?: Record<string, ActuatorState>;
 }
 
 export interface SimulationResult extends SimulationOutcome {

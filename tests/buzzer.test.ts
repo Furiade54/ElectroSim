@@ -111,21 +111,79 @@ describe('zumbador', () => {
     expect(result.diagnostics[0]?.message).toContain('solo admite');
   });
 
-  it('no se simula junto al transistor en esta versión', () => {
+  it('suena controlado por un transistor NPN', () => {
+    const result = simulateCircuit({
+      nodes: [
+        component('source', 'BATTERY'),
+        component('transistor', 'NPN_TRANSISTOR'),
+        component('buzzer', 'BUZZER'),
+        component('rb', 'RESISTOR', { resistance: 10_000 }),
+      ],
+      edges: [
+        wire('e1', 'source', 'positive', 'buzzer', 'terminal1'),
+        wire('e2', 'buzzer', 'terminal2', 'transistor', 'collector'),
+        wire('e3', 'transistor', 'emitter', 'source', 'negative'),
+        wire('e4', 'source', 'positive', 'rb', 'terminal1'),
+        wire('e5', 'rb', 'terminal2', 'transistor', 'base'),
+      ],
+    });
+
+    expect(result.buzzerOn).toBe(true);
+    expect(result.ledOn).toBe(false);
+    expect(result.active).toBe(true);
+    expect(result.current).toBeCloseTo((9 - 0.2) / 1000, 6);
+    expect(result.flow).toEqual({
+      e1: 'forward',
+      e2: 'forward',
+      e3: 'forward',
+    });
+    expect(result.actuators?.buzzer).toMatchObject({
+      kind: 'BUZZER',
+      nodeId: 'buzzer',
+      on: true,
+    });
+  });
+
+  it('no suena con el transistor en corte si falta la polarización de base', () => {
     const result = simulateCircuit({
       nodes: [
         component('source', 'BATTERY'),
         component('transistor', 'NPN_TRANSISTOR'),
         component('buzzer', 'BUZZER'),
       ],
-      edges: [],
+      edges: [
+        wire('e1', 'source', 'positive', 'buzzer', 'terminal1'),
+        wire('e2', 'buzzer', 'terminal2', 'transistor', 'collector'),
+        wire('e3', 'transistor', 'emitter', 'source', 'negative'),
+      ],
     });
 
     expect(result.buzzerOn).toBe(false);
     expect(
-      result.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes('junto al transistor'),
-      ),
+      result.diagnostics.some((diagnostic) => diagnostic.message.includes('corte')),
+    ).toBe(true);
+  });
+
+  it('avisa si el zumbador controlado por transistor recibe corriente excesiva', () => {
+    const result = simulateCircuit({
+      nodes: [
+        component('source', 'BATTERY'),
+        component('transistor', 'NPN_TRANSISTOR'),
+        component('buzzer', 'BUZZER', { resistance: 100 }),
+        component('rb', 'RESISTOR', { resistance: 1_000 }),
+      ],
+      edges: [
+        wire('e1', 'source', 'positive', 'buzzer', 'terminal1'),
+        wire('e2', 'buzzer', 'terminal2', 'transistor', 'collector'),
+        wire('e3', 'transistor', 'emitter', 'source', 'negative'),
+        wire('e4', 'source', 'positive', 'rb', 'terminal1'),
+        wire('e5', 'rb', 'terminal2', 'transistor', 'base'),
+      ],
+    });
+
+    expect(result.buzzerOn).toBe(false);
+    expect(
+      result.diagnostics.some((diagnostic) => diagnostic.message.includes('Corriente excesiva')),
     ).toBe(true);
   });
 });
