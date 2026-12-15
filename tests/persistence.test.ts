@@ -223,9 +223,51 @@ describe('persistencia en el editor', () => {
     expect(state.nodes[0].selected).toBe(false);
     expect(state.edges).toHaveLength(1);
     expect(state.edges[0].selected).toBe(false);
+    expect(state.edges[0].id).toBe('xy-edge__battery:positive-battery:negative');
     expect(state.status).toBe('idle');
     expect(state.simulation).toBeNull();
     expect(state.messages.at(-1)?.message).toContain('importado');
+  });
+
+  it('normaliza los IDs de forma determinista al importar dos veces el mismo proyecto', () => {
+    const shared: SimulationSnapshot = {
+      projectName: 'Determinista',
+      nodes: [
+        {
+          id: 'battery',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'BATTERY' },
+        },
+      ],
+      edges: [
+        {
+          id: 'viejo-b',
+          source: 'battery',
+          sourceHandle: 'negative',
+          target: 'battery',
+          targetHandle: 'positive',
+        },
+        {
+          id: 'viejo-a',
+          source: 'battery',
+          sourceHandle: 'positive',
+          target: 'battery',
+          targetHandle: 'negative',
+        },
+      ],
+    };
+
+    useEditorStore.getState().importProject(shared);
+    const firstIds = useEditorStore.getState().edges.map((edge) => edge.id);
+    useEditorStore.getState().importProject(shared);
+    const secondIds = useEditorStore.getState().edges.map((edge) => edge.id);
+
+    expect(secondIds).toEqual(firstIds);
+    expect(firstIds).toEqual([
+      'xy-edge__battery:negative-battery:positive',
+      'xy-edge__battery:positive-battery:negative',
+    ]);
   });
 
   it('informa si IndexedDB no está disponible al guardar', async () => {

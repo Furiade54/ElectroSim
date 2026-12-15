@@ -97,6 +97,18 @@ body {
   }
 }
 
+/* Puntos de unión en cruces de cables conectados eléctricamente */
+.wire-junction {
+  fill: var(--wire-color, var(--color-slate-400));
+  stroke: var(--color-slate-950);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.react-flow__edge.selected .wire-junction {
+  fill: var(--color-emerald-400);
+}
+
 .react-flow__handle {
   cursor: crosshair;
 }

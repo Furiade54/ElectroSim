@@ -33,6 +33,36 @@ function buildSeriesCircuit() {
   return { battery, resistor, led };
 }
 
+function buildReversedLedCircuit() {
+  const store = useEditorStore.getState();
+  store.addComponent('BATTERY', { x: 0, y: 0 });
+  store.addComponent('RESISTOR', { x: 200, y: 0 });
+  store.addComponent('LED', { x: 400, y: 0 });
+
+  const [battery, resistor, led] = useEditorStore.getState().nodes;
+  const connect = useEditorStore.getState().onConnect;
+  connect({
+    source: battery.id,
+    sourceHandle: 'positive',
+    target: resistor.id,
+    targetHandle: 'terminal1',
+  });
+  connect({
+    source: resistor.id,
+    sourceHandle: 'terminal2',
+    target: led.id,
+    targetHandle: 'cathode',
+  });
+  connect({
+    source: led.id,
+    sourceHandle: 'anode',
+    target: battery.id,
+    targetHandle: 'negative',
+  });
+
+  return { battery, resistor, led };
+}
+
 describe('editor store', () => {
   beforeEach(() => {
     useEditorStore.setState({
@@ -87,31 +117,7 @@ describe('editor store', () => {
   });
 
   it('detecta la polaridad invertida del LED', () => {
-    const store = useEditorStore.getState();
-    store.addComponent('BATTERY', { x: 0, y: 0 });
-    store.addComponent('RESISTOR', { x: 200, y: 0 });
-    store.addComponent('LED', { x: 400, y: 0 });
-
-    const [battery, resistor, led] = useEditorStore.getState().nodes;
-    const connect = useEditorStore.getState().onConnect;
-    connect({
-      source: battery.id,
-      sourceHandle: 'positive',
-      target: resistor.id,
-      targetHandle: 'terminal1',
-    });
-    connect({
-      source: resistor.id,
-      sourceHandle: 'terminal2',
-      target: led.id,
-      targetHandle: 'cathode',
-    });
-    connect({
-      source: led.id,
-      sourceHandle: 'anode',
-      target: battery.id,
-      targetHandle: 'negative',
-    });
+    buildReversedLedCircuit();
 
     useEditorStore.getState().startSimulation();
 
@@ -120,6 +126,113 @@ describe('editor store', () => {
     expect(state.messages.some((message) => message.message.includes('Polaridad invertida'))).toBe(
       true,
     );
+  });
+
+  it('corrige la polaridad invertida intercambiando los cables del LED', () => {
+    const { battery, resistor, led } = buildReversedLedCircuit();
+    useEditorStore.getState().startSimulation();
+
+    const state = useEditorStore.getState();
+    expect(state.simulation?.fix).toEqual({
+      kind: 'invert-led',
+      nodeId: led.id,
+      label: 'Corregir polaridad',
+    });
+
+    useEditorStore.getState().applySimulationFix();
+
+    const fixed = useEditorStore.getState();
+    expect(fixed.status).toBe('running');
+    expect(fixed.simulation?.ledOn).toBe(true);
+    expect(fixed.simulation?.fix).toBeUndefined();
+    expect(
+      fixed.messages.some((message) => message.message.includes('Polaridad corregida')),
+    ).toBe(true);
+    expect(
+      fixed.edges.some(
+        (edge) =>
+          edge.source === resistor.id &&
+          edge.target === led.id &&
+          edge.targetHandle === 'anode',
+      ),
+    ).toBe(true);
+    expect(
+      fixed.edges.some(
+        (edge) =>
+          edge.source === led.id &&
+          edge.sourceHandle === 'cathode' &&
+          edge.target === battery.id,
+      ),
+    ).toBe(true);
+    // Los identificadores deben reflejar los terminales reales tras el intercambio.
+    const intoLed = fixed.edges.find((edge) => edge.target === led.id)!;
+    expect(intoLed.id).toBe(
+      `xy-edge__${resistor.id}:terminal2-${led.id}:anode`,
+    );
+    const fromLed = fixed.edges.find((edge) => edge.source === led.id)!;
+    expect(fromLed.id).toBe(
+      `xy-edge__${led.id}:cathode-${battery.id}:negative`,
+    );
+  });
+
+  it('genera identificadores únicos aunque se importen cables duplicados', () => {
+    useEditorStore.setState({
+      nodes: [
+        {
+          id: 'battery',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'BATTERY' },
+        },
+        {
+          id: 'led',
+          type: 'circuit',
+          position: { x: 200, y: 0 },
+          data: { kind: 'LED' },
+        },
+      ],
+      edges: [],
+    });
+
+    useEditorStore.getState().importProject({
+      projectName: 'Duplicados',
+      nodes: [
+        {
+          id: 'battery',
+          type: 'circuit',
+          position: { x: 0, y: 0 },
+          data: { kind: 'BATTERY' },
+        },
+        {
+          id: 'led',
+          type: 'circuit',
+          position: { x: 200, y: 0 },
+          data: { kind: 'LED' },
+        },
+      ],
+      edges: [
+        {
+          id: 'viejo-1',
+          type: 'smoothstep',
+          source: 'battery',
+          sourceHandle: 'positive',
+          target: 'led',
+          targetHandle: 'anode',
+        },
+        {
+          id: 'viejo-2',
+          type: 'smoothstep',
+          source: 'battery',
+          sourceHandle: 'positive',
+          target: 'led',
+          targetHandle: 'anode',
+        },
+      ],
+    });
+
+    const edges = useEditorStore.getState().edges;
+    expect(edges[0].id).toBe('xy-edge__battery:positive-led:anode');
+    expect(edges[1].id).toBe('xy-edge__battery:positive-led:anode~2');
   });
 
   it('detecta la falta de resistencia limitadora', () => {
@@ -243,6 +356,9 @@ describe('editor store', () => {
       target: led.id,
       targetHandle: 'anode',
     });
+    expect(state.edges[0].id).toBe(
+      `xy-edge__${battery.id}:positive-${led.id}:anode`,
+    );
     expect(state.messages.at(-1)?.level).toBe('success');
     expect(state.messages.at(-1)?.message).toContain('Ánodo');
   });

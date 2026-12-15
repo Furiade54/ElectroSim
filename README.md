@@ -65,6 +65,7 @@ PLAY analiza el circuito, valida las conexiones y enciende el LED si el circuito
 - Se permiten varios cables por terminal y puentes entre los dos pines de un mismo componente.
 - Eliminar cables seleccionándolos y pulsando `Supr` o `Retroceso`.
 - Seleccionar un cable muestra sus extremos en Propiedades y permite cambiar su color.
+- **Cruces de cables (Wire Jump):** cuando dos cables se cruzan sin conexión eléctrica, uno dibuja un pequeño arco semicircular sobre el otro, que conserva su trayectoria recta. Si los dos cables comparten el mismo nodo eléctrico, en el cruce se muestra un punto de unión. Los arcos y puntos se recalculan automáticamente al mover componentes o cambiar cables, mantienen el color, grosor y animación de corriente del cable, escalan con el zoom y son solo visuales: no crean conexiones eléctricas ni modifican los identificadores de componentes o cables.
 - Doble clic sobre una resistencia para editar su valor; se admiten formatos como `1000`, `1k`, `4,7k` o `220Ω`. El valor por defecto es 1 kΩ.
 - La resistencia dibuja sus **bandas de color** según el valor y la tolerancia elegida. En Propiedades se puede seleccionar la tolerancia entre ±1 %, ±2 %, ±5 % y ±10 %.
 - Doble clic sobre la batería para editar su voltaje; se admiten formatos como `9`, `4,5`, `12V`. El valor por defecto es 9 V.
@@ -108,7 +109,7 @@ El motor DC simplificado ([dc-simulator.ts](src/simulation/analog/dc-simulator.t
 - Que no haya un **capacitor en serie**: en corriente continua se carga y después se comporta como un circuito abierto, por lo que el LED permanece apagado y la consola lo explica. Un capacitor conectado en paralelo no afecta al circuito en serie.
 - Que no haya un cortocircuito directo entre el positivo y el negativo de la fuente.
 - Que el LED no esté puenteado por un cable y que la resistencia no esté puenteada.
-- Que el LED esté polarizado correctamente: corriente de ánodo (A) a cátodo (K).
+- Que el LED esté polarizado correctamente: corriente de ánodo (A) a cátodo (K). Si está invertido, la consola indica cómo corregirlo (intercambiar los cables del LED) y en el lienzo aparece el botón **Corregir polaridad**, que intercambia el ánodo y el cátodo y vuelve a simular.
 - Que el LED tenga una resistencia limitadora en serie, salvo que se conecte directamente a una fuente cuya tensión no supere la del LED o cuya limitación de corriente esté por debajo del máximo del LED; en esos casos no se advierte de daño.
 - Que la corriente no supere el máximo del LED (20 mA); si se excede, avisa de que el LED podría dañarse e indica la resistencia mínima necesaria.
 - Que la resistencia no supere su potencia máxima (0,25 W); si se excede, avisa de que podría sobrecalentarse e indica cómo reducir la corriente.
@@ -126,6 +127,15 @@ En el **vaso de agua** solo se conectan dos electrodos a la vez. La resistencia 
 En el **potenciómetro** el cursor reparte la resistencia total: entre el extremo 1 y el cursor `R = Rtotal × p`, y entre el cursor y el extremo 2 `R = Rtotal × (1 − p)`, donde `p` es la posición del cursor (0–100 %). Si se conectan sus tres terminales, la consola indica que en esta versión se simula como reóstato y pide dejar un extremo libre.
 
 El **zumbador** se simula como una carga resistiva. Conectado entre el positivo y el negativo de la fuente calcula `I = V / Rinterna`; en serie con el LED usa la misma corriente del circuito. Suena si `1 mA ≤ I ≤ 30 mA`; fuera de ese rango avisa de corriente insuficiente o excesiva. También puede sustituir al elemento resistivo en el circuito en serie con el LED.
+
+## Separación de capas
+
+- **Topología eléctrica:** [electrical-nodes.ts](src/circuit/model/electrical-nodes.ts) agrupa los terminales en nodos eléctricos usando únicamente `componente:pin` de origen y destino. El ID del cable nunca interviene en la conectividad; solo identifica la conexión (y sirve de referencia para la animación de corriente).
+- **Identidad de conexiones:** [edge-id.ts](src/circuit/connections/edge-id.ts) genera y normaliza los IDs de los cables a partir de sus terminales reales de forma determinista, conservando el orden de los cables.
+- **Validación de topología:** [topology.ts](src/circuit/validation/topology.ts) expone `validateTopology({ nodes, edges })`, un motor independiente del editor visual que detecta cables inválidos o duplicados, terminales flotantes, ausencia de fuente, cortocircuitos y circuitos abiertos.
+- **Análisis eléctrico:** [electrical-analysis.ts](src/simulation/analog/electrical-analysis.ts) concentra el comportamiento eléctrico (polarización, conducción, tensiones, corrientes y estados de los componentes). `analyzeElectricalCircuit({ nodes, edges })` devuelve `ElectricalAnalysis`, que añade la validación de topología, el estado individual de cada componente y la solución matemática. [dc-simulator.ts](src/simulation/analog/dc-simulator.ts) se mantiene como fachada compatible con `simulateCircuit`.
+- **Resolución matemática:** [circuit-solver.ts](src/simulation/analog/circuit-solver.ts) resuelve circuitos de corriente continua mediante análisis nodal modificado (matrices con pivoteo parcial), incluyendo resistencias en serie/paralelo, divisores de tensión, fuentes múltiples, ramas y LEDs modelados como diodos ideales con iteración de estados. Verifica la ley de Ohm, KCL, KVL y el balance de potencia dentro de `solution.checks`.
+- **Representación visual:** [wire-routing.ts](src/circuit/wire-routing.ts) y [WireEdge.tsx](src/components/edges/WireEdge.tsx) calculan los cruces y dibujan arcos y puntos de unión sin influir en la topología.
 
 ## Estructura
 

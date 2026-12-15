@@ -19,6 +19,7 @@ import {
   formatVoltage,
   formatCurrentLimit,
 } from '../circuit/catalog';
+import { createEdgeId, normalizeEdgeIds } from '../circuit/connections/edge-id';
 import { findTolerance } from '../circuit/resistor-colors';
 import { findWireColor } from '../circuit/wires';
 import type { WireColor } from '../circuit/wires';
@@ -76,6 +77,7 @@ interface EditorState {
   clearCircuit: () => void;
   startSimulation: () => void;
   stopSimulation: () => void;
+  applySimulationFix: () => void;
   saveCurrentSimulation: (name: string) => Promise<boolean>;
   loadSavedSimulation: (id: string) => Promise<boolean>;
   deleteSavedSimulation: (id: string) => Promise<boolean>;
@@ -172,7 +174,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!source || !target || !sourceHandle || !targetHandle) return;
 
     const { edges, nodes } = get();
-    const nextEdges = addEdge({ ...connection, type: 'smoothstep' }, edges);
+    const nextEdges = addEdge(
+      { ...connection, id: createEdgeId(connection), type: 'smoothstep' },
+      edges,
+    );
 
     if (nextEdges.length === edges.length) {
       get().log('info', 'Ese cable ya existe.');
@@ -521,6 +526,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         current: result.current,
         flow: result.flow,
         actuators: result.actuators ?? {},
+        ...(result.fix ? { fix: result.fix } : {}),
       },
     });
 
@@ -533,6 +539,37 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (get().status === 'idle') return;
     set({ status: 'stopped', simulation: null });
     get().log('warning', 'Simulación detenida. Los componentes vuelven a su estado inicial.');
+  },
+
+  applySimulationFix: () => {
+    const { simulation, edges } = get();
+    const fix = simulation?.fix;
+    if (!fix || fix.kind !== 'invert-led') return;
+
+    // Intercambia los cables conectados al ánodo y al cátodo del LED.
+    const swapHandle = (nodeId: string, handle: string | null | undefined) => {
+      if (nodeId !== fix.nodeId) return handle;
+      if (handle === 'anode') return 'cathode';
+      if (handle === 'cathode') return 'anode';
+      return handle;
+    };
+
+    const swappedEdges = normalizeEdgeIds(
+      edges.map((edge) => {
+        const sourceHandle = swapHandle(edge.source, edge.sourceHandle);
+        const targetHandle = swapHandle(edge.target, edge.targetHandle);
+        return sourceHandle === edge.sourceHandle && targetHandle === edge.targetHandle
+          ? edge
+          : { ...edge, sourceHandle, targetHandle };
+      }),
+    );
+
+    set({ edges: swappedEdges, simulation: null, status: 'idle' });
+    get().log(
+      'success',
+      'Polaridad corregida: se intercambiaron los cables del ánodo y el cátodo del LED.',
+    );
+    get().startSimulation();
   },
 
   saveCurrentSimulation: async (name) => {
@@ -559,7 +596,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       set({
         projectName: saved.name,
         nodes: saved.nodes.map((node) => ({ ...node, selected: false })),
-        edges: saved.edges.map((edge) => ({ ...edge, selected: false })),
+        edges: normalizeEdgeIds(saved.edges.map((edge) => ({ ...edge, selected: false }))),
         simulation: null,
         status: 'idle',
       });
@@ -575,7 +612,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       projectName: snapshot.projectName,
       nodes: snapshot.nodes.map((node) => ({ ...node, selected: false })),
-      edges: snapshot.edges.map((edge) => ({ ...edge, selected: false })),
+      edges: normalizeEdgeIds(snapshot.edges.map((edge) => ({ ...edge, selected: false }))),
       simulation: null,
       status: 'idle',
     });

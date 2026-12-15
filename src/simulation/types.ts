@@ -16,6 +16,13 @@ export interface SimulationDiagnostic {
 /** Sentido de la corriente en cada cable respecto a su origen y destino. */
 export type EdgeFlow = Record<string, 'forward' | 'reverse'>;
 
+/** Corrección sugerida por el simulador para resolver un problema detectado. */
+export interface SimulationFix {
+  kind: 'invert-led';
+  nodeId: string;
+  label: string;
+}
+
 export type ActuatorKind = 'LED' | 'BUZZER';
 
 /** Estado eléctrico individual de un actuador, extensible a nuevos tipos. */
@@ -37,6 +44,8 @@ export interface SimulationOutcome {
   flow: EdgeFlow;
   /** Estados por actuador (clave = id del componente). */
   actuators?: Record<string, ActuatorState>;
+  /** Corrección sugerida para aplicar con un clic, si el problema tiene arreglo directo. */
+  fix?: SimulationFix;
 }
 
 export interface SimulationResult extends SimulationOutcome {

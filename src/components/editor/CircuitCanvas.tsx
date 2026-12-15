@@ -7,15 +7,24 @@ import {
   Controls,
   Panel,
   ReactFlow,
+  useNodesStore,
   useReactFlow,
 } from '@xyflow/react';
-import { MousePointerClick, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, MousePointerClick, Trash2, TriangleAlert } from 'lucide-react';
 import { COMPONENT_MIME, isComponentKind } from '../../circuit/catalog';
+import {
+  buildWireGeometries,
+  computeWireDecorations,
+  EMPTY_WIRE_DECORATIONS,
+} from '../../circuit/wire-routing';
+import { buildElectricalNodes } from '../../circuit/model/electrical-nodes';
 import { formatCurrent } from '../../simulation/analog/dc-simulator';
 import { useEditorStore } from '../../store/editor-store';
+import { WireDecorationsContext, WireEdge } from '../edges/WireEdge';
 import { CircuitNodeComponent } from './CircuitNode';
 
 const nodeTypes = { circuit: CircuitNodeComponent };
+const edgeTypes = { smoothstep: WireEdge };
 
 function CanvasContent() {
   const nodes = useEditorStore((state) => state.nodes);
@@ -31,7 +40,9 @@ function CanvasContent() {
   const pendingDrop = useEditorStore((state) => state.pendingDrop);
   const clearPendingDrop = useEditorStore((state) => state.clearPendingDrop);
   const clearCircuit = useEditorStore((state) => state.clearCircuit);
+  const applySimulationFix = useEditorStore((state) => state.applySimulationFix);
   const { screenToFlowPosition } = useReactFlow();
+  const nodeLookup = useNodesStore((state) => state.nodeLookup);
   const [isDragOver, setIsDragOver] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -115,6 +126,17 @@ function CanvasContent() {
     });
   }, [edges, simulation]);
 
+  /**
+   * Cruces de cables: se calculan a partir de la geometría real de los cables
+   * y de los nodos eléctricos existentes. Solo afecta a la representación.
+   */
+  const wireDecorations = useMemo(() => {
+    if (edges.length === 0) return EMPTY_WIRE_DECORATIONS;
+    const rootOfPin = buildElectricalNodes(edges, nodes);
+    const geometries = buildWireGeometries(edges, nodeLookup, rootOfPin);
+    return computeWireDecorations(geometries);
+  }, [edges, nodes, nodeLookup]);
+
   const onDragOver = useCallback((event: DragEvent<HTMLDivElement>) => {
     if (!event.dataTransfer.types.includes(COMPONENT_MIME)) return;
     event.preventDefault();
@@ -160,24 +182,26 @@ function CanvasContent() {
         </div>
       )}
       {isCanvasReady && (
-        <ReactFlow
-          nodes={nodes}
-          edges={displayEdges}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          nodeTypes={nodeTypes}
-          connectionMode={ConnectionMode.Loose}
-          connectionLineStyle={{ stroke: '#34d399', strokeWidth: 2 }}
-          fitView
-          fitViewOptions={{ padding: 0.4 }}
-          minZoom={0.5}
-          maxZoom={2}
-          snapToGrid
-          snapGrid={[10, 10]}
-          deleteKeyCode={['Backspace', 'Delete']}
-          className="bg-slate-950"
-        >
+        <WireDecorationsContext.Provider value={wireDecorations}>
+          <ReactFlow
+            nodes={nodes}
+            edges={displayEdges}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            connectionMode={ConnectionMode.Loose}
+            connectionLineStyle={{ stroke: '#34d399', strokeWidth: 2 }}
+            fitView
+            fitViewOptions={{ padding: 0.4 }}
+            minZoom={0.5}
+            maxZoom={2}
+            snapToGrid
+            snapGrid={[10, 10]}
+            deleteKeyCode={['Backspace', 'Delete']}
+            className="bg-slate-950"
+          >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#1e293b" />
           <Controls showInteractive={false} />
           <Panel position="top-left">
@@ -211,7 +235,28 @@ function CanvasContent() {
                 </div>
               </Panel>
             )}
-        </ReactFlow>
+          </ReactFlow>
+        </WireDecorationsContext.Provider>
+      )}
+
+      {simulation?.fix && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
+          <div className="pointer-events-auto flex max-w-md flex-wrap items-center justify-center gap-2 rounded-lg border border-red-500/40 bg-red-950/90 px-3 py-2 text-[11px] text-red-200 shadow-lg backdrop-blur">
+            <TriangleAlert className="size-3.5 shrink-0 text-red-300" />
+            <span className="text-center">
+              Polaridad invertida: intercambia los cables del LED (ánodo al positivo, cátodo al
+              negativo).
+            </span>
+            <button
+              type="button"
+              onClick={applySimulationFix}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-400/40 bg-red-400/10 px-2 py-1 font-semibold text-red-100 transition hover:bg-red-400/20"
+            >
+              <ArrowLeftRight className="size-3.5" />
+              {simulation.fix.label}
+            </button>
+          </div>
+        </div>
       )}
 
       {nodes.length === 0 && (

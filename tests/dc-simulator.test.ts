@@ -112,6 +112,42 @@ describe('dc-simulator', () => {
     ).toBe(true);
   });
 
+  it('sugiere cómo corregir la polaridad invertida del LED', () => {
+    const result = simulateCircuit(seriesCircuit({ reverseLed: true }));
+    const diagnostic = result.diagnostics.find((item) =>
+      item.message.includes('Polaridad invertida'),
+    );
+
+    expect(diagnostic?.message).toContain('intercambia los cables');
+    expect(result.fix).toEqual({
+      kind: 'invert-led',
+      nodeId: 'led',
+      label: 'Corregir polaridad',
+    });
+  });
+
+  it('no marca polaridad invertida con un interruptor entre el positivo y el ánodo', () => {
+    // Topología del caso reportado: positivo → interruptor → ánodo → cátodo → R → negativo.
+    const nodes = [
+      component('battery', 'BATTERY', { voltage: 9 }),
+      component('switch', 'SWITCH', { closed: true }),
+      component('led', 'LED'),
+      component('resistor', 'RESISTOR', { resistance: 470 }),
+    ];
+    const edges = [
+      wire('e1', 'battery', 'positive', 'switch', 'terminal2'),
+      wire('e2', 'switch', 'terminal1', 'led', 'anode'),
+      wire('e3', 'led', 'cathode', 'resistor', 'terminal1'),
+      wire('e4', 'resistor', 'terminal2', 'battery', 'negative'),
+    ];
+
+    const result = simulateCircuit({ nodes, edges });
+
+    expect(result.ledOn).toBe(true);
+    expect(result.current).toBeCloseTo((9 - 2) / 470, 5);
+    expect(result.fix).toBeUndefined();
+  });
+
   it('usa el valor de resistencia de cada componente', () => {
     const circuit = seriesCircuit();
     const nodes = circuit.nodes.map((node) =>
