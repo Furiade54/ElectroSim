@@ -237,17 +237,26 @@ function simulateCore({ nodes, edges }: CircuitSnapshot): SimulationResult {
     (edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target),
   );
 
-  const sources = nodes.filter(
+  const isConnected = (node: CircuitNode) => usedPinsOf(node.id, liveEdges).length > 0;
+  const connectedNodes = nodes.filter(isConnected);
+
+  const allSources = nodes.filter(
     (node) => node.data.kind === 'BATTERY' || node.data.kind === 'POWER_SUPPLY',
   );
-  const resistors = nodes.filter((node) => node.data.kind === 'RESISTOR');
-  const waterGlasses = nodes.filter((node) => node.data.kind === 'WATER_GLASS');
-  const potentiometers = nodes.filter((node) => node.data.kind === 'POTENTIOMETER');
-  const capacitors = nodes.filter((node) => node.data.kind === 'CAPACITOR');
-  const leds = nodes.filter((node) => node.data.kind === 'LED');
-  const transistors = nodes.filter((node) => node.data.kind === 'NPN_TRANSISTOR');
-  const buzzers = nodes.filter((node) => node.data.kind === 'BUZZER');
-  const openSwitch = nodes.some(
+  // Una fuente suelta sin cables solo es relevante si no hay ninguna conectada:
+  // así el mensaje de "sin carga" se conserva para una pila sola en el lienzo.
+  const connectedSources = connectedNodes.filter(
+    (node) => node.data.kind === 'BATTERY' || node.data.kind === 'POWER_SUPPLY',
+  );
+  const sources = connectedSources.length > 0 ? connectedSources : allSources;
+  const resistors = connectedNodes.filter((node) => node.data.kind === 'RESISTOR');
+  const waterGlasses = connectedNodes.filter((node) => node.data.kind === 'WATER_GLASS');
+  const potentiometers = connectedNodes.filter((node) => node.data.kind === 'POTENTIOMETER');
+  const capacitors = connectedNodes.filter((node) => node.data.kind === 'CAPACITOR');
+  const leds = connectedNodes.filter((node) => node.data.kind === 'LED');
+  const transistors = connectedNodes.filter((node) => node.data.kind === 'NPN_TRANSISTOR');
+  const buzzers = connectedNodes.filter((node) => node.data.kind === 'BUZZER');
+  const openSwitch = connectedNodes.some(
     (node) => node.data.kind === 'SWITCH' && !(node.data.closed ?? false),
   );
 

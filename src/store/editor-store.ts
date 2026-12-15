@@ -23,7 +23,8 @@ import { createEdgeId, normalizeEdgeIds } from '../circuit/connections/edge-id';
 import { findTolerance } from '../circuit/resistor-colors';
 import { findWireColor } from '../circuit/wires';
 import type { WireColor } from '../circuit/wires';
-import { simulateCircuit } from '../simulation/analog/dc-simulator';
+import { analyzeElectricalCircuit } from '../simulation/analog/electrical-analysis';
+import { buildSimulationDiagnostics } from '../simulation/diagnostics';
 import {
   deleteSimulation as deletePersistedSimulation,
   loadSimulation as loadPersistedSimulation,
@@ -514,7 +515,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (get().status === 'running') return;
 
     const { nodes, edges } = get();
-    const result = simulateCircuit({ nodes, edges });
+    const result = analyzeElectricalCircuit({ nodes, edges });
 
     const active = result.active;
     set({
@@ -530,7 +531,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       },
     });
 
-    for (const diagnostic of result.diagnostics) {
+    for (const diagnostic of buildSimulationDiagnostics(result)) {
       get().log(diagnostic.level, diagnostic.message);
     }
   },

@@ -82,7 +82,11 @@ describe('fuente de poder', () => {
   it('rechaza circuitos con más de una fuente', () => {
     const circuit = supplyCircuit();
     const nodes = [...circuit.nodes, component('battery', 'BATTERY')];
-    const result = simulateCircuit({ nodes, edges: circuit.edges });
+    const edges = [
+      ...circuit.edges,
+      wire('e4', 'battery', 'positive', 'source', 'positive'),
+    ];
+    const result = simulateCircuit({ nodes, edges });
 
     expect(result.ledOn).toBe(false);
     expect(result.diagnostics[0]?.message).toContain('solo admite');

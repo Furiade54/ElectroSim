@@ -104,7 +104,11 @@ describe('zumbador', () => {
         component('buzzer1', 'BUZZER'),
         component('buzzer2', 'BUZZER'),
       ],
-      edges: [],
+      edges: [
+        wire('e1', 'source', 'positive', 'buzzer1', 'terminal1'),
+        wire('e2', 'buzzer1', 'terminal2', 'source', 'negative'),
+        wire('e3', 'source', 'positive', 'buzzer2', 'terminal1'),
+      ],
     });
 
     expect(result.buzzerOn).toBe(false);

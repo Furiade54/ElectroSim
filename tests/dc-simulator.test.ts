@@ -409,7 +409,13 @@ describe('dc-simulator', () => {
       component('led1', 'LED'),
       component('led2', 'LED'),
     ];
-    const result = simulateCircuit({ nodes, edges: [] });
+    const edges = [
+      wire('e1', 'battery', 'positive', 'resistor', 'terminal1'),
+      wire('e2', 'resistor', 'terminal2', 'led1', 'anode'),
+      wire('e3', 'led1', 'cathode', 'battery', 'negative'),
+      wire('e4', 'battery', 'positive', 'led2', 'anode'),
+    ];
+    const result = simulateCircuit({ nodes, edges });
 
     expect(result.ledOn).toBe(false);
     expect(result.diagnostics[0]?.message).toContain('solo admite');
