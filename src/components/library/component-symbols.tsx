@@ -216,7 +216,66 @@ function BuzzerSymbol() {
   );
 }
 
+function GroundSymbol() {
+  return <svg {...symbolProps} aria-hidden="true"><path d="M16 3v12M5 15h22M9 20h14M13 25h6" /></svg>;
+}
+function DiodeSymbol() {
+  return <svg {...symbolProps} aria-hidden="true"><path d="M3 16h6M9 7l13 9-13 9zM22 7v18M22 16h7" /></svg>;
+}
+function SchottkySymbol() {
+  return <svg {...symbolProps} aria-hidden="true"><path d="M3 16h6M9 7l13 9-13 9zM22 16h7M26 7h-4v18h-4" /></svg>;
+}
+function ZenerSymbol() {
+  return <svg {...symbolProps} aria-hidden="true"><path d="M3 16h6M9 7l13 9-13 9zM22 16h7M18 4l4 3v18l4 3" /></svg>;
+}
+function LdrSymbol() {
+  return <svg {...symbolProps} aria-hidden="true"><circle cx="16" cy="17" r="11" strokeWidth="1.2"/><path d="M2 17h5l3-4 4 8 4-8 4 8 3-4h5M6 2l5 5M8 7h3V4M14 1l5 5M16 6h3V3" strokeWidth="1.5"/></svg>;
+}
+function ThermistorSymbol({ positive = false }: { positive?: boolean }) {
+  return <svg {...symbolProps} aria-hidden="true"><path d="M2 16h5l3-5 4 10 4-10 4 10 3-5h5M7 27h5L23 5" /><path d="M23 24h6" />{positive && <path d="M26 21v6"/>}</svg>;
+}
+function NtcSymbol() { return <ThermistorSymbol/>; }
+function PtcSymbol() { return <ThermistorSymbol positive/>; }
+function InductorSymbol() {
+  return <svg {...symbolProps} aria-hidden="true"><path d="M2 19h4c0-11 6-11 6 0 0-11 6-11 6 0 0-11 6-11 6 0h6" /></svg>;
+}
+function ElectrolyticSymbol() {
+  return <svg {...symbolProps} aria-hidden="true"><path d="M3 16h10M13 6v20M20 6q-5 10 0 20M18 16h11M4 5v6M1 8h6" /></svg>;
+}
+
+function TimerSymbol() {
+  return <svg {...symbolProps} aria-hidden="true"><rect x="7" y="4" width="18" height="24" rx="2"/><path d="M2 7h5M2 13h5M2 19h5M2 25h5M25 7h5M25 13h5M25 19h5M25 25h5M13 4a3 3 0 0 0 6 0M10 20h3v-8h6v8h3" strokeWidth="1.4"/></svg>;
+}
+function AcSymbol(){return <svg {...symbolProps} aria-hidden="true"><circle cx="16" cy="16" r="11"/><path d="M7 16q4.5-12 9 0t9 0M1 16h4M27 16h4"/></svg>;}
+function PulseSymbol(){return <svg {...symbolProps} aria-hidden="true"><rect x="3" y="6" width="26" height="20" rx="3"/><path d="M6 21h5V11h9v10h6"/></svg>;}
+function DiacSymbol(){return <svg {...symbolProps} aria-hidden="true"><path d="M3 16h5M8 7l15 9-15 9zM24 7L9 16l15 9zM24 16h5" strokeWidth="1.6"/></svg>;}
+function TriacSymbol(){return <svg {...symbolProps} aria-hidden="true"><path d="M16 2v5M7 7h18M7 7l18 17H7l18-17M7 24h18M16 24v6M3 22l8-5" strokeWidth="1.5"/></svg>;}
+function ScrSymbol(){return <svg {...symbolProps} aria-hidden="true"><path d="M16 2v5M7 7h18l-9 16zM7 23h18M16 23v7M3 27l9-6"/></svg>;}
+function NpnSymbol(){return <svg {...symbolProps} aria-hidden="true"><circle cx="16" cy="16" r="12" strokeWidth="1.3"/><path d="M2 16h11M13 7v18M13 12l10-7M13 20l10 7M18 26l5 1-1-5"/></svg>;}
+function PnpSymbol(){return <svg {...symbolProps} aria-hidden="true"><circle cx="16" cy="16" r="12" strokeWidth="1.3"/><path d="M2 16h11M13 7v18M13 12l10-7M13 20l10 7M14 25l-1-5 5 1"/></svg>;}
+function MosSymbol(){return <svg {...symbolProps} aria-hidden="true"><path d="M3 16h8M11 6v20M16 6v5M16 14v4M16 21v5M16 8h8V2M16 24h8v6M17 16h7v8M20 13l4 3-4 3" strokeWidth="1.5"/></svg>;}
+function PmosSymbol(){return <svg {...symbolProps} aria-hidden="true"><path d="M3 16h8M11 6v20M16 6v5M16 14v4M16 21v5M16 8h8V2M16 24h8v6M17 16h7v8M21 13l-4 3 4 3" strokeWidth="1.5"/></svg>;}
+function LampSymbol(){return <svg {...symbolProps} aria-hidden="true"><circle cx="16" cy="13" r="9"/><path d="M10 7l12 12M22 7L10 19M13 22v4h6v-4M13 29h6"/></svg>;}
+function StripSymbol(){return <svg {...symbolProps} aria-hidden="true"><rect x="2" y="8" width="28" height="16" rx="3"/><circle cx="8" cy="16" r="3"/><circle cx="16" cy="16" r="3"/><circle cx="24" cy="16" r="3"/></svg>;}
+function BridgeSymbol(){return <svg {...symbolProps} aria-hidden="true"><path d="M16 2l14 14-14 14L2 16zM8 10l6 2-4 4zM18 6l2 6 4-4zM8 22l6-2-4-4zM18 26l2-6 4 4z" strokeWidth="1.5"/></svg>;}
+function OpampSymbol(){return <svg {...symbolProps} aria-hidden="true"><path d="M7 4v24l20-12zM2 10h5M2 22h5M27 16h4M10 10h4M12 8v4M10 22h4" strokeWidth="1.5"/></svg>;}
+function RelaySymbol(){return <svg {...symbolProps} aria-hidden="true"><path d="M2 25h4v-3c0-4 4-4 4 0 0-4 4-4 4 0 0-4 4-4 4 0v3h4M5 11h6l12-6M23 11h5M14 13v4" strokeWidth="1.7"/></svg>;}
+
 export const COMPONENT_SYMBOLS: Record<ComponentKind, ComponentType> = {
+  TIMER_555: TimerSymbol, AC_SOURCE: AcSymbol, PULSE_SOURCE: PulseSymbol,
+  DIAC: DiacSymbol, TRIAC: TriacSymbol, SCR: ScrSymbol,
+  BC547: NpnSymbol, TIP41C: NpnSymbol, BC557: PnpSymbol, TIP42C: PnpSymbol,
+  NMOS: MosSymbol, PMOS: PmosSymbol, LAMP: LampSymbol, LED_STRIP: StripSymbol,
+  BRIDGE_RECTIFIER: BridgeSymbol, LM358: OpampSymbol, RELAY: RelaySymbol,
+  GROUND: GroundSymbol,
+  DIODE: DiodeSymbol,
+  SCHOTTKY: SchottkySymbol,
+  ZENER: ZenerSymbol,
+  LDR: LdrSymbol,
+  NTC: NtcSymbol,
+  PTC: PtcSymbol,
+  INDUCTOR: InductorSymbol,
+  ELECTROLYTIC_CAPACITOR: ElectrolyticSymbol,
   BATTERY: BatterySymbol,
   POWER_SUPPLY: PowerSupplySymbol,
   RESISTOR: ResistorSymbol,

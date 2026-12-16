@@ -1,0 +1,137 @@
+{
+  "projectName": "Regulador Zener de 5,1 V",
+  "nodes": [
+    {
+      "id": "b",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "BATTERY",
+        "voltage": 12,
+        "flipped": true
+      }
+    },
+    {
+      "id": "r",
+      "type": "circuit",
+      "position": {
+        "x": 190,
+        "y": 0
+      },
+      "data": {
+        "kind": "RESISTOR",
+        "resistance": 1000
+      }
+    },
+    {
+      "id": "z",
+      "type": "circuit",
+      "position": {
+        "x": 385,
+        "y": 0
+      },
+      "data": {
+        "kind": "ZENER",
+        "flipped": true
+      }
+    },
+    {
+      "id": "load",
+      "type": "circuit",
+      "position": {
+        "x": 385,
+        "y": 160
+      },
+      "data": {
+        "kind": "RESISTOR",
+        "resistance": 10000
+      }
+    },
+    {
+      "id": "g1",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 165
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g2",
+      "type": "circuit",
+      "position": {
+        "x": 570,
+        "y": 0
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g3",
+      "type": "circuit",
+      "position": {
+        "x": 570,
+        "y": 160
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "r",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "e2",
+      "type": "smoothstep",
+      "source": "r",
+      "sourceHandle": "terminal2",
+      "target": "z",
+      "targetHandle": "cathode"
+    },
+    {
+      "id": "e3",
+      "type": "smoothstep",
+      "source": "z",
+      "sourceHandle": "anode",
+      "target": "g2",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "e4",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "negative",
+      "target": "g1",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "e5",
+      "type": "smoothstep",
+      "source": "r",
+      "sourceHandle": "terminal2",
+      "target": "load",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "e6",
+      "type": "smoothstep",
+      "source": "load",
+      "sourceHandle": "terminal2",
+      "target": "g3",
+      "targetHandle": "ground"
+    }
+  ]
+}

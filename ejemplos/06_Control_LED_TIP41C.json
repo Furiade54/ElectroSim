@@ -1,0 +1,194 @@
+{
+  "projectName": "Control LED 12 V · BC547 + TIP41C",
+  "nodes": [
+    {
+      "id": "b",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 50
+      },
+      "data": {
+        "kind": "BATTERY",
+        "voltage": 12,
+        "flipped": true
+      }
+    },
+    {
+      "id": "pot",
+      "type": "circuit",
+      "position": {
+        "x": 190,
+        "y": 180
+      },
+      "data": {
+        "kind": "POTENTIOMETER",
+        "resistance": 10000,
+        "position": 0.4
+      }
+    },
+    {
+      "id": "rb",
+      "type": "circuit",
+      "position": {
+        "x": 385,
+        "y": 180
+      },
+      "data": {
+        "kind": "RESISTOR",
+        "resistance": 10000
+      }
+    },
+    {
+      "id": "q1",
+      "type": "circuit",
+      "position": {
+        "x": 575,
+        "y": 180
+      },
+      "data": {
+        "kind": "BC547"
+      }
+    },
+    {
+      "id": "q2",
+      "type": "circuit",
+      "position": {
+        "x": 755,
+        "y": 180
+      },
+      "data": {
+        "kind": "TIP41C"
+      }
+    },
+    {
+      "id": "led",
+      "type": "circuit",
+      "position": {
+        "x": 755,
+        "y": 0
+      },
+      "data": {
+        "kind": "LED_STRIP",
+        "voltage": 12,
+        "ledColor": "green",
+        "resistance": 100
+      }
+    },
+    {
+      "id": "g",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 400
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g2",
+      "type": "circuit",
+      "position": {
+        "x": 190,
+        "y": 400
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g3",
+      "type": "circuit",
+      "position": {
+        "x": 755,
+        "y": 400
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "w1",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "pot",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w2",
+      "type": "smoothstep",
+      "source": "pot",
+      "sourceHandle": "terminal2",
+      "target": "g2",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w3",
+      "type": "smoothstep",
+      "source": "pot",
+      "sourceHandle": "wiper",
+      "target": "rb",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w4",
+      "type": "smoothstep",
+      "source": "rb",
+      "sourceHandle": "terminal2",
+      "target": "q1",
+      "targetHandle": "base"
+    },
+    {
+      "id": "w5",
+      "type": "smoothstep",
+      "source": "q1",
+      "sourceHandle": "emitter",
+      "target": "q2",
+      "targetHandle": "base"
+    },
+    {
+      "id": "w6",
+      "type": "smoothstep",
+      "source": "q1",
+      "sourceHandle": "collector",
+      "target": "q2",
+      "targetHandle": "collector"
+    },
+    {
+      "id": "w7",
+      "type": "smoothstep",
+      "source": "led",
+      "sourceHandle": "cathode",
+      "target": "q2",
+      "targetHandle": "collector"
+    },
+    {
+      "id": "w8",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "led",
+      "targetHandle": "anode"
+    },
+    {
+      "id": "w9",
+      "type": "smoothstep",
+      "source": "q2",
+      "sourceHandle": "emitter",
+      "target": "g3",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w10",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "negative",
+      "target": "g",
+      "targetHandle": "ground"
+    }
+  ]
+}

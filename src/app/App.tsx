@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Braces, MousePointer2, SlidersHorizontal, Terminal, X } from 'lucide-react';
+import { Braces, Library, MousePointer2, SlidersHorizontal, Terminal, X } from 'lucide-react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { ComponentLibrary } from '../components/library/ComponentLibrary';
 import { CircuitCanvas } from '../components/editor/CircuitCanvas';
@@ -81,6 +81,7 @@ function AppLayout() {
   const isWide = useMediaQuery(WIDE_QUERY);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel | null>(null);
   const [jsonOpen, setJsonOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(true);
   const importProject = useEditorStore((state) => state.importProject);
 
   // Carga un circuito recibido mediante un enlace compartido (#circuit=...).
@@ -101,10 +102,10 @@ function AppLayout() {
 
   if (isMobile) {
     return (
-      <div className="flex h-full flex-col overflow-hidden bg-slate-950 text-slate-100">
+      <div className="electro-app flex h-full min-w-0 flex-col overflow-hidden bg-slate-950 text-slate-100">
         <TopBar />
         <div className="flex min-h-0 flex-1">
-          <ComponentLibrary compact onInteract={() => setMobilePanel(null)} />
+          {libraryOpen && <ComponentLibrary compact onInteract={() => setMobilePanel(null)} />}
           <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-slate-950">
             <CircuitCanvas />
 
@@ -123,7 +124,7 @@ function AppLayout() {
                     <X className="size-4" />
                   </button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-hidden">
+                <div className="electro-mobile-panel min-h-0 flex-1 overflow-hidden">
                   {mobilePanel === 'properties' && <PropertiesPanel />}
                   {mobilePanel === 'console' && <BottomPanel showJsonTab={false} />}
                   {mobilePanel === 'json' && <JsonProjectEditor />}
@@ -135,8 +136,14 @@ function AppLayout() {
 
         <nav
           aria-label="Paneles"
-          className="grid shrink-0 grid-cols-4 border-t border-slate-800 bg-slate-900/70 pb-[env(safe-area-inset-bottom)]"
+          className="grid shrink-0 grid-cols-5 border-t border-slate-800 bg-slate-900/70 pb-[env(safe-area-inset-bottom)]"
         >
+          <MobileTab active={libraryOpen} label="Piezas" onClick={() => {
+            setLibraryOpen(open => !open);
+            setMobilePanel(null);
+          }}>
+            <Library className="size-5" />
+          </MobileTab>
           <MobileTab
             active={mobilePanel === null}
             label="Lienzo"
@@ -171,7 +178,7 @@ function AppLayout() {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="electro-app flex h-full min-w-0 flex-col overflow-hidden bg-slate-950 text-slate-100">
       <TopBar
         jsonOpen={jsonOpen}
         onToggleJson={isWide ? () => setJsonOpen((open) => !open) : undefined}

@@ -112,3 +112,49 @@ body {
 .react-flow__handle {
   cursor: crosshair;
 }
+
+/* El documento mantiene su tamaño; el zoom solo transforma el circuito. */
+html, body, #root {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.electro-app { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.electro-topbar { padding-top: env(safe-area-inset-top); height: calc(3.5rem + env(safe-area-inset-top)); }
+.electro-canvas, .electro-canvas .react-flow__pane, .electro-canvas .react-flow__node {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.electro-canvas input { user-select: text; -webkit-user-select: text; }
+.electro-mobile-panel > aside { width: 100%; }
+@media (max-width: 767px), (pointer: coarse) {
+  /* iOS autoamplía los inputs por debajo de 16px. */
+  input:not([type=range]), textarea, select { font-size: 16px !important; }
+  .electro-topbar { gap: 0.25rem; padding-inline: 0.5rem; }
+  .electro-topbar > label, .electro-topbar h1 + p { display: none; }
+  .electro-actions { gap: 0.25rem; }
+  .electro-actions button { min-width: 38px; min-height: 40px; justify-content: center; padding-inline: 0.4rem; }
+  .electro-actions > div > span:last-child:not(:first-child) { display: none; }
+  .react-flow__controls-button { width: 40px; height: 40px; }
+  .electro-canvas .react-flow__handle::after {
+    content: ''; position: absolute; inset: -5px; border-radius: 100%;
+  }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  .electro-topbar > div:first-child h1 { font-size: 12px; }
+  .electro-app nav button { height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge.current-flow .react-flow__edge-path { animation: none; }
+}
+
+/* Búsqueda compacta: campo ampliado al escribir, sin cambiar el riel ni el lienzo. */
+.electro-compact-search:focus-within { z-index: 40; }
+.electro-compact-search:focus-within input {
+  width: 196px;
+  position: relative;
+  box-shadow: 0 4px 18px #020617b3;
+}
+.electro-compact-search:focus-within svg { z-index: 1; }

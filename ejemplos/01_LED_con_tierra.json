@@ -1,0 +1,97 @@
+{
+  "projectName": "LED con tierra común",
+  "nodes": [
+    {
+      "id": "b",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "BATTERY",
+        "voltage": 9,
+        "flipped": true
+      }
+    },
+    {
+      "id": "r",
+      "type": "circuit",
+      "position": {
+        "x": 190,
+        "y": 0
+      },
+      "data": {
+        "kind": "RESISTOR",
+        "resistance": 1000
+      }
+    },
+    {
+      "id": "led",
+      "type": "circuit",
+      "position": {
+        "x": 385,
+        "y": 0
+      },
+      "data": {
+        "kind": "LED"
+      }
+    },
+    {
+      "id": "g1",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 160
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g2",
+      "type": "circuit",
+      "position": {
+        "x": 385,
+        "y": 160
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "r",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "e2",
+      "type": "smoothstep",
+      "source": "r",
+      "sourceHandle": "terminal2",
+      "target": "led",
+      "targetHandle": "anode"
+    },
+    {
+      "id": "e3",
+      "type": "smoothstep",
+      "source": "led",
+      "sourceHandle": "cathode",
+      "target": "g2",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "e4",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "negative",
+      "target": "g1",
+      "targetHandle": "ground"
+    }
+  ]
+}

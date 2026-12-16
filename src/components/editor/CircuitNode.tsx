@@ -6,11 +6,15 @@ import type { NodeProps } from '@xyflow/react';
 import { Copy, Pencil, Trash2 } from 'lucide-react';
 import {
   COMPONENT_BY_KIND,
+  TEMPORAL_KINDS,
   DEFAULT_CAPACITANCE,
   DEFAULT_POTENTIOMETER_POSITION,
   DEFAULT_WATER_LEVEL,
   DEFAULT_WATER_THRESHOLD,
   findLedColor,
+  isCapacitorKind,
+  isExtraResistive,
+  effectiveResistance,
   formatCapacitance,
   formatCurrentLimit,
   formatResistance,
@@ -52,8 +56,10 @@ function resolvePinOffset(pin: PinDefinition, rotation: number): number | undefi
 }
 
 function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
-  const ledOn = useEditorStore((state) => state.simulation?.ledOn ?? false);
-  const buzzerOn = useEditorStore((state) => state.simulation?.buzzerOn ?? false);
+  const modelState = useEditorStore(state => state.simulation?.temporal?.states[id]);
+  const brightness = useEditorStore(state => state.simulation?.temporal?.brightness[id] ?? 0);
+  const ledOn = useEditorStore((state) => state.simulation?.actuators?.[id]?.on ?? false);
+  const buzzerOn = useEditorStore((state) => state.simulation?.actuators?.[id]?.on ?? false);
   const setResistance = useEditorStore((state) => state.setResistance);
   const setVoltage = useEditorStore((state) => state.setVoltage);
   const setMaxCurrent = useEditorStore((state) => state.setMaxCurrent);
@@ -69,14 +75,16 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
 
   const definition = COMPONENT_BY_KIND[data.kind];
   const Symbol = COMPONENT_SYMBOLS[data.kind];
-  const isLed = data.kind === 'LED';
+  const isLed = data.kind === 'LED' || data.kind === 'LED_STRIP';
+  const isLamp = data.kind === 'LAMP';
+  const isWideChip = definition.pins.length >= 5;
   const isLit = isLed && ledOn;
   const isResistor = data.kind === 'RESISTOR';
   const isWater = data.kind === 'WATER_GLASS';
   const isPotentiometer = data.kind === 'POTENTIOMETER';
-  const isCapacitor = data.kind === 'CAPACITOR';
+  const isCapacitor = isCapacitorKind(data.kind);
   const isBuzzer = data.kind === 'BUZZER';
-  const isResistive = isResistor || isWater || isPotentiometer || isBuzzer;
+  const isResistive = isResistor || isWater || isPotentiometer || isBuzzer || isExtraResistive(data.kind);
   const isBattery = data.kind === 'BATTERY';
   const isPowerSupply = data.kind === 'POWER_SUPPLY';
   const isSwitch = data.kind === 'SWITCH';
@@ -112,6 +120,12 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
     symbolStyle.color = ledColor.color;
     if (isLit) symbolStyle.filter = `drop-shadow(0 0 10px ${ledColor.color})`;
     else symbolStyle.opacity = 0.55;
+  }
+
+  if (isLamp) {
+    symbolStyle.color=brightness>.02?'#fbbf24':'#94a3b8';
+    symbolStyle.filter=brightness>.02?`drop-shadow(0 0 ${6+brightness*18}px #fbbf24)`:'none';
+    symbolStyle.opacity=.5+brightness*.5;
   }
 
   const [editingField, setEditingField] = useState<EditableField | null>(null);
@@ -300,7 +314,7 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
     <>
     <div
       onContextMenu={openMenu}
-      className={`relative flex w-32 flex-col items-center gap-1.5 rounded-lg border bg-slate-900 px-5 py-3 shadow-lg transition ${
+      className={`relative flex ${isWideChip?'w-52 min-h-36 px-14 justify-center':'w-32 px-5'} flex-col items-center gap-1.5 rounded-lg border bg-slate-900 py-3 shadow-lg transition ${
         selected ? 'border-emerald-400 ring-2 ring-emerald-500/20' : 'border-slate-700 hover:border-slate-600'
       }`}
     >
@@ -325,7 +339,7 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
               isWater ? (submerged ? ' · sumergido' : ' · fuera del agua') : ''
             }`}
             style={style}
-            className={`!size-4 !border-2 !border-slate-950 transition-colors hover:!bg-emerald-400 lg:!size-2.5 ${
+            className={`!size-4 !border-2 !border-slate-950 transition-colors hover:!bg-emerald-400  ${
               submerged ? '!bg-sky-400' : '!bg-slate-400'
             }`}
           />
@@ -382,6 +396,19 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
 
       <p className="text-center text-[11px] font-medium leading-tight text-slate-200">{definition.name}</p>
 
+      {TEMPORAL_KINDS.has(data.kind) && !isLed && (
+        <p className="text-center font-mono text-[10px] text-slate-400">
+          {data.kind==='AC_SOURCE'?`${voltage} V RMS · ${data.frequency??definition.frequency} Hz`:
+           data.kind==='PULSE_SOURCE'?`${voltage} V · ${data.frequency??definition.frequency} Hz`:
+           data.kind==='LAMP'?`${voltage} V · ${data.ratedPower??definition.ratedPower} W`:
+           data.kind==='DIAC'?`Vbo ${data.breakover??definition.breakover} V`:modelState??'Modelo temporal'}
+        </p>
+      )}
+      {isLamp && <p className="font-mono text-[10px] text-amber-300">{Math.round(brightness*100)} % brillo</p>}
+      {data.kind === 'GROUND' && <p className="font-mono text-[10px] text-emerald-300">0 V</p>}
+      {definition.forwardVoltage !== undefined && !isLed && (
+        <p className="text-[10px] text-slate-400">Vf {formatVoltage(definition.forwardVoltage)}{definition.breakdownVoltage ? ` · Vz ${formatVoltage(definition.breakdownVoltage)}` : ''}</p>
+      )}
       {isWater && (
         <p className="font-mono text-[10px] leading-none text-sky-300/80">
           Nivel {Math.round(waterLevel)} %
@@ -436,6 +463,9 @@ function CircuitNodeView({ id, data, selected }: NodeProps<CircuitNode>) {
                 : 'Valor de la resistencia',
         )}
 
+      {(data.kind === 'LDR' || data.kind === 'NTC' || data.kind === 'PTC') && (
+        <p className="text-center text-[10px] leading-tight text-emerald-300">R efectiva: {formatResistance(effectiveResistance(data))}</p>
+      )}
       {isPotentiometer && (
         <div className="flex w-full flex-col items-center gap-0.5">
           <input

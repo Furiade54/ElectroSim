@@ -1,3 +1,4 @@
+import { ExampleProjects } from './ExampleProjects';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import {
@@ -5,6 +6,7 @@ import {
   BackgroundVariant,
   ConnectionMode,
   Controls,
+  NodeChangeset,
   Panel,
   ReactFlow,
   useNodesStore,
@@ -20,6 +22,7 @@ import {
 import { buildElectricalNodes } from '../../circuit/model/electrical-nodes';
 import { formatCurrent } from '../../simulation/analog/dc-simulator';
 import { useEditorStore } from '../../store/editor-store';
+import type { CircuitNode } from '../../types';
 import { WireDecorationsContext, WireEdge } from '../edges/WireEdge';
 import { CircuitNodeComponent } from './CircuitNode';
 
@@ -35,6 +38,8 @@ function CanvasContent() {
   const addComponent = useEditorStore((state) => state.addComponent);
   const copySelectedNodes = useEditorStore((state) => state.copySelectedNodes);
   const pasteNodes = useEditorStore((state) => state.pasteNodes);
+  const simulationMode = useEditorStore(state=>state.simulationMode);
+  const setSimulationMode = useEditorStore(state=>state.setSimulationMode);
   const simulation = useEditorStore((state) => state.simulation);
   const draggingComponent = useEditorStore((state) => state.draggingComponent);
   const pendingDrop = useEditorStore((state) => state.pendingDrop);
@@ -47,6 +52,40 @@ function CanvasContent() {
   const [confirmClear, setConfirmClear] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [isCanvasReady, setIsCanvasReady] = useState(false);
+  const trashRef = useRef<HTMLDivElement>(null);
+  const [draggedNode, setDraggedNode] = useState<string | null>(null);
+  const [overTrash, setOverTrash] = useState(false);
+  const selectedNodes = nodes.filter(node => node.selected);
+  const selectedCount = selectedNodes.length + edges.filter(edge => edge.selected).length;
+  const { deleteElements } = useReactFlow();
+  const trashHit = (event: MouseEvent | TouchEvent) => {
+    const point = 'changedTouches' in event ? event.changedTouches[0] ?? event.touches[0] : event;
+    const rect = trashRef.current?.getBoundingClientRect();
+    return Boolean(point && rect && point.clientX >= rect.left && point.clientX <= rect.right &&
+      point.clientY >= rect.top && point.clientY <= rect.bottom);
+  };
+  const onNodeDragStart = useCallback((_event: MouseEvent | TouchEvent, node: CircuitNode) => {
+    setDraggedNode(node.id);
+    setOverTrash(false);
+  }, []);
+  const onNodeDrag = useCallback((event: MouseEvent | TouchEvent) => {
+    setOverTrash(trashHit(event));
+  }, []);
+  const onNodeDragStop = useCallback((event: MouseEvent | TouchEvent, node: CircuitNode) => {
+    const cancelled = event.type === 'touchcancel' || event.type === 'pointercancel';
+    if (!cancelled && trashHit(event)) onNodesChange(new NodeChangeset([{ id: node.id, type: 'remove' }]));
+    setDraggedNode(null);
+    setOverTrash(false);
+  }, [onNodesChange]);
+  useEffect(() => {
+    const cancelDrag = () => { setDraggedNode(null); setOverTrash(false); };
+    window.addEventListener('touchcancel', cancelDrag);
+    window.addEventListener('blur', cancelDrag);
+    return () => {
+      window.removeEventListener('touchcancel', cancelDrag);
+      window.removeEventListener('blur', cancelDrag);
+    };
+  }, []);
 
   /**
    * React Flow necesita que su contenedor tenga ancho y alto. Esperamos a que
@@ -167,7 +206,7 @@ function CanvasContent() {
     <div
       ref={wrapperRef}
       data-canvas-drop="true"
-      className={`absolute inset-0 ${
+      className={`electro-canvas absolute inset-0 ${
         isDragOver || draggingComponent ? 'ring-2 ring-inset ring-emerald-500/40' : ''
       }`}
       onDragOver={onDragOver}
@@ -189,21 +228,29 @@ function CanvasContent() {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            onNodeDragStart={onNodeDragStart}
+            onNodeDrag={onNodeDrag}
+            onNodeDragStop={onNodeDragStop}
+            nodeDragThreshold={5}
+            zoomOnPinch
+            zoomOnDoubleClick={false}
+            connectOnClick
+            connectionRadius={20}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             connectionMode={ConnectionMode.Loose}
             connectionLineStyle={{ stroke: '#34d399', strokeWidth: 2 }}
             fitView
-            fitViewOptions={{ padding: 0.4 }}
-            minZoom={0.5}
-            maxZoom={2}
+            fitViewOptions={{ padding: "12%", maxZoom: 1.25 }}
+            minZoom={0.2}
+            maxZoom={3}
             snapToGrid
             snapGrid={[10, 10]}
             deleteKeyCode={['Backspace', 'Delete']}
             className="bg-slate-950"
           >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#1e293b" />
-          <Controls showInteractive={false} />
+          <Controls showInteractive={false} fitViewOptions={{ padding: "12%", maxZoom: 1.5 }} />
           <Panel position="top-left">
             <div className="flex items-center gap-2">
               <div className="hidden rounded-md border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-[11px] text-slate-500 backdrop-blur sm:block">
@@ -221,9 +268,29 @@ function CanvasContent() {
                 <Trash2 className="size-3.5" />
                 <span className="hidden sm:inline">Limpiar</span>
               </button>
+              <button type="button" aria-label="Modo de simulación" title="Auto conserva DC clásico; Tiempo activa transitorios incluso sin circuitos integrados"
+                onClick={()=>setSimulationMode(simulationMode==='auto'?'temporal':'auto')}
+                className="rounded-md border border-emerald-500/30 bg-slate-950/90 px-2 py-1 text-[10px] font-semibold text-emerald-300">
+                {simulationMode==='auto'?'AUTO':'TIEMPO'}
+              </button>
+              <ExampleProjects/>
             </div>
           </Panel>
-          {simulation?.current !== null &&
+          {selectedCount > 0 && !draggedNode && (
+            <Panel position="bottom-center">
+              <button type="button" aria-label="Eliminar selección" title="Eliminar selección"
+                className="flex min-h-11 items-center gap-2 rounded-lg border border-red-400/35 bg-slate-900/95 px-3 text-xs font-medium text-red-300 shadow-lg hover:bg-red-950"
+                onClick={() => void deleteElements({nodes: selectedNodes, edges: edges.filter(edge => edge.selected)})}>
+                <Trash2 className="size-4" /> Eliminar
+              </button>
+            </Panel>
+          )}
+          {simulation?.temporal && <Panel position="top-right">
+            <div className="rounded-md border border-emerald-500/40 bg-slate-950/90 px-2 py-1 text-[10px] font-mono text-emerald-300">
+              t = {simulation.temporal.time.toFixed(2)} s
+            </div>
+          </Panel>}
+          {!simulation?.temporal && simulation?.current !== null &&
             (simulation?.ledOn || simulation?.buzzerOn) && (
               <Panel position="top-right">
                 <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300 backdrop-blur">
@@ -239,7 +306,15 @@ function CanvasContent() {
         </WireDecorationsContext.Provider>
       )}
 
-      {simulation?.fix && (
+      {/* Screen-space target, independent of canvas zoom and node positions. Always
+          mounted so bounds remain available during the final touch event. */}
+      <div ref={trashRef} aria-hidden={!draggedNode}
+        className={`pointer-events-none absolute bottom-3 right-3 z-30 flex min-h-20 w-28 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-2 text-center text-xs font-semibold shadow-xl transition-colors ${draggedNode ? 'opacity-100' : 'opacity-0'} ${overTrash ? 'border-red-300 bg-red-600 text-white' : 'border-red-400/65 bg-slate-900/95 text-red-300'}`}>
+        <Trash2 className="size-6" />
+        {overTrash ? 'Suelta para eliminar' : 'Arrastra aquí'}
+      </div>
+
+      {simulation?.fix && !draggedNode && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
           <div className="pointer-events-auto flex max-w-md flex-wrap items-center justify-center gap-2 rounded-lg border border-red-500/40 bg-red-950/90 px-3 py-2 text-[11px] text-red-200 shadow-lg backdrop-blur">
             <TriangleAlert className="size-3.5 shrink-0 text-red-300" />

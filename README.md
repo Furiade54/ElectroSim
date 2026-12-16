@@ -2,7 +2,71 @@
 
 Simulador de circuitos electrónicos en el navegador. El desarrollo sigue un plan incremental: primero una interfaz funcional y, sobre ella, el editor y el motor de simulación.
 
-Estado actual: **Sprint 4 — primera simulación**.
+Estado actual: **v0.3.0 — simulación temporal, circuitos integrados y potencia**.
+
+## Novedades de v0.3.0
+
+- **36 componentes** (19 de v0.2 y 17 nuevos): NE555/LM555, fuente AC, generador de pulsos, DIAC DB3, TRIAC, SCR, BC547, TIP41C, BC557, TIP42C, MOSFET de canal N y P, bombilla, módulo LED 12 V, puente rectificador, LM358 (un canal) y relé SPDT.
+- Búsqueda por referencias y filtro por categoría en la biblioteca. El 555 muestra los ocho terminales numerados.
+- **AUTO** mantiene el motor DC clásico/de estado estacionario para los circuitos anteriores y activa el motor temporal al detectar componentes que lo necesitan. Pulsa AUTO para cambiar a **TIEMPO** y estudiar transitorios incluso en circuitos RC/RL sin integrar nuevos componentes. El modo se selecciona antes de iniciar PLAY.
+- El motor temporal calcula las tensiones nodales, corrientes y estados con integración paso a paso y modelos de dispositivos. Incluye carga/descarga de capacitores, inductores, señal AC y pulsos, enclavamiento de tiristores y comparadores internos del 555. El reloj indica segundos simulados, no necesariamente segundos de tiempo real.
+- Propiedades: parámetros editables según el dispositivo (Hz, tensión RMS, ganancia, umbrales, corriente de disparo/mantenimiento, potencia nominal, etc.), mediciones instantáneas, tensiones de cada terminal y gráfica de tensión en función del tiempo. El osciloscopio del 555 grafica OUT respecto de GND. Para interpretar un dispositivo de múltiples pines, revisa también las tensiones por terminal.
+- Se conservan el zoom táctil del lienzo, papelera al arrastrar, GND global, guardar/abrir y edición JSON. Antes de actualizar, exporta tus circuitos importantes; usa el mismo origen para mantener acceso a los datos locales.
+
+### Circuitos de ejemplo integrados
+
+Pulsa **Ejemplos** (icono de libro sobre el lienzo), selecciona un circuito y luego PLAY. En móvil, puedes ocultar **Piezas** para ampliar el lienzo y acercarte con dos dedos. Selecciona un componente y abre **Propiedades**.
+
+| Ejemplo incluido | Qué permite observar |
+| --- | --- |
+| Destellador con dos 555 | Oscilación temporizada por RC; los módulos LED rojo y azul se alternan. |
+| Regulador de luz TRIAC | Modelo de dimmer con DIAC, TRIAC, capacitor y potenciómetro; utiliza una fuente **virtual** de 48 V RMS. |
+| Control LED con TIP41C | Etapa de control con BC547 y TIP41C (Darlington), ajustable con el potenciómetro. |
+| LED con tierra, regulador Zener y divisor LDR | Los tres ejemplos anteriores se conservan. |
+
+Los seis archivos JSON están también en `ejemplos/`. Los tres circuitos nuevos son demostraciones funcionales inspiradas en las configuraciones solicitadas, no copias exactas ni planos de montaje de las fotografías.
+
+### Alcance del motor temporal
+
+Modelo **educativo**, no SPICE: usa aproximaciones de las curvas I–V y conmutación, fuentes con resistencia interna y pasos adaptados a la frecuencia de entrada; el catálogo admite frecuencias entre 0,01 y 1000 Hz y hasta 120 componentes por circuito en modo temporal. Las señales muy rápidas, redes rígidas o topologías complejas pueden producir errores de convergencia o resultados aproximados. La resolución y ritmo dependen del dispositivo. No se simulan daños, envejecimiento, temperatura de unión, parásitos físicos, regulación completa de fuentes, todos los límites de operación ni modelos específicos de fabricante. LM358 representa **un solo canal**, con salida idealizada limitada por su alimentación. Los nombres de transistores identifican modelos representativos, no garantizan todas las curvas ni el patillaje de encapsulados de cada fabricante. La bombilla usa un equivalente resistivo y brillo estimado. El modo DC anterior mantiene las restricciones históricas descritas más abajo.
+
+No uses ElectroSim para certificar o construir equipos de red eléctrica ni sistemas críticos. La demostración AC es virtual y no pretende guiar conexiones a la red doméstica. Verifica las hojas de datos y diseños reales por separado.
+
+Referencias técnicas del modelo: [TI NE555](https://www.ti.com/lit/ds/symlink/ne555.pdf) y [ST DB3](https://www.st.com/resource/en/datasheet/db3.pdf).
+
+## Historial de v0.2.0 — edición móvil y biblioteca DC ampliada
+
+- 19 elementos en total: 10 originales conservados y 9 nuevos (GND, diodo de silicio, Schottky, Zener, LDR, NTC, PTC, inductor y capacitor electrolítico).
+- GND es una referencia global de 0 V: puedes conectar la batería a una tierra y la carga a otra; ambas pertenecen al mismo nodo. La tierra no aporta energía.
+- Pellizca con dos dedos sobre el lienzo para ampliar o reducir el circuito sin modificar el tamaño de la interfaz. También están disponibles +, − y Ajustar vista.
+- Arrastra un componente ya colocado hacia la papelera roja que aparece abajo a la derecha y suéltalo dentro para eliminarlo junto con los cables conectados. Alternativamente, toca el componente o un cable y usa **Eliminar selección**.
+- En móvil, **Piezas** oculta o muestra la biblioteca para ganar espacio; desplaza verticalmente el catálogo para encontrar elementos o inicia un arrastre horizontal. Toca un elemento para insertarlo en una posición libre.
+- Toca los terminales de origen y destino (o arrastra un cable) para conectarlos. Las terminales permanecen en el sistema de coordenadas del circuito.
+- Los sensores LDR, NTC y PTC permiten variar la iluminación o temperatura desde Propiedades. El valor del componente en el lienzo representa la resistencia nominal (50% de luz o 25 °C respectivamente). Propiedades muestra la resistencia efectiva y, cuando hay una solución nodal válida, tensión, corriente y potencia.
+- Se conserva IndexedDB, la importación/exportación JSON y los componentes originales; el almacenamiento no se migra ni se borra intencionalmente. Para conservar los guardados, abre el mismo origen (protocolo, host y puerto) y navegador o exporta primero tus proyectos.
+
+### Puesta en marcha (Windows o macOS/Linux)
+
+Requiere Node.js 22.12+ o 24 LTS y npm. Comprueba primero que estás en la carpeta del proyecto, donde está `package.json`.
+
+```bash
+npm ci
+npm run dev
+```
+
+Abre `http://localhost:52566` en el PC. Para el celular, con ambos equipos en la misma red Wi-Fi, ejecuta `ipconfig` en Windows y abre `http://IP-DE-TU-PC:52566` en el navegador del teléfono. Si no conecta, comprueba el firewall de Windows y permite el servidor únicamente en redes privadas. No necesitas publicar el puerto en Internet.
+
+La carpeta `dist` contiene una compilación lista para alojar en un servidor web estático (no se debe abrir directamente como archivo HTML). Con dependencias instaladas, puedes acceder a esa versión mediante `npm run preview`. En Windows también se incluye `Iniciar_ElectroSim.bat`.
+
+### Probar ejemplos
+
+En v0.2.0 se incluyeron tres circuitos JSON (ahora hay seis): LED con tierra, regulador Zener y divisor LDR. Copia el contenido en la pestaña **JSON**, pulsa **Aplicar cambios**, usa Ajustar vista y pulsa PLAY. Selecciona un componente y abre Propiedades para consultar sus mediciones.
+
+### Alcance del modelo eléctrico
+
+Simulación DC de estado estacionario, no equivalente a SPICE ni a diseño certificado. Los diodos nuevos tienen una caída directa fija aproximada (0,7 V, 0,3 V y 0,7 V; ruptura Zener 5,1 V). El solver calcula nodos y ramas y verifica Ohm, Kirchhoff y balance de potencia. Conexiones ideales redundantes o redes de diodos con terminales flotantes pueden no tener una solución única. La LDR y los termistores usan curvas educativas simplificadas (NTC B=3950 K, PTC lineal). La bobina se representa por la resistencia DC de su devanado; los capacitores se consideran abiertos tras cargarse, sin transitorios. No se modelan frecuencia, temperatura interna, saturación magnética ni daños físicos. La advertencia de polaridad del electrolítico no simula su destrucción. Para NPN se mantiene el motor clásico y sus restricciones: no admite combinaciones con el catálogo nodal nuevo, salvo GND en los circuitos clásicos admitidos. El análisis ampliado detiene la simulación si se supera el límite de corriente de la fuente en lugar de modelar su regulación.
+
+Los apartados siguientes documentan el diseño y comportamiento de la versión original; los cambios de v0.3.0 y v0.2.0 anteriores prevalecen.
 
 ## Stack
 
@@ -51,7 +115,7 @@ La app se puede instalar y usar sin conexión. Incluye un **manifest** (`public/
 - **Panel derecho:** propiedades del componente seleccionado.
 - **Panel inferior:** dos pestañas: **Consola** con los mensajes de simulación y **Conexiones** con la lista de cables activos y los terminales que unen.
 
-En **móvil** la biblioteca aparece como un **riel compacto a la izquierda** y el lienzo al lado, visibles simultáneamente. Arrastra un componente desde el riel al lienzo (con vista previa flotante y resaltado del área de destino) o tócalo para añadirlo. Las solapas inferiores **Propiedades** y **Consola** se abren sobre el lienzo, y **Lienzo** las cierra. Toca el valor de un componente para editarlo y usa **Eliminar componente/cable** en Propiedades (no hay tecla Supr en el móvil).
+En **móvil** la biblioteca aparece como un **riel compacto a la izquierda** y el lienzo al lado, visibles simultáneamente. Arrastra un componente desde el riel al lienzo (con vista previa flotante y resaltado del área de destino) o tócalo para añadirlo. Las solapas inferiores **Propiedades** y **Consola** se abren sobre el lienzo, y **Lienzo** las cierra. Toca el valor de un componente para editarlo. Elimina desde Propiedades, con el botón de selección o arrastrando el componente a la papelera.
 
 PLAY analiza el circuito, valida las conexiones y enciende el LED si el circuito es correcto. STOP detiene la simulación y apaga el LED.
 

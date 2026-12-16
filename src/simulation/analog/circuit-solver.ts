@@ -5,6 +5,8 @@ import {
   DEFAULT_POTENTIOMETER_RESISTANCE,
   DEFAULT_RESISTANCE,
   findLedColor,
+  effectiveResistance,
+  isExtraResistive,
 } from '../../circuit/catalog';
 import { buildElectricalNodes, pinKey } from '../../circuit/model/electrical-nodes';
 import { resolveWaterSensor } from '../../circuit/water-sensor';
@@ -169,6 +171,8 @@ interface VoltageSourceBranch {
 
 interface LedModel {
   componentId: string;
+  kind: ComponentKind;
+  breakdownVoltage?: number;
   anode: string;
   cathode: string;
   forwardVoltage: number;
@@ -356,7 +360,8 @@ function buildCircuitModels(snapshot: CircuitSnapshot): {
     return { diagnostics, status: 'unsupported' };
   }
 
-  const groundRoot = nodeAt(sources[0].id, 'negative');
+  const ground = snapshot.nodes.find((node) => node.data.kind === 'GROUND' && usedPinsOf(node.id, validEdges).includes('ground'));
+  const groundRoot = ground ? nodeAt(ground.id, 'ground') : nodeAt(sources[0].id, 'negative');
   const resistorBranches: ResistorBranch[] = [];
   const fixedSources: VoltageSourceBranch[] = [];
   const leds: LedModel[] = [];
@@ -396,8 +401,12 @@ function buildCircuitModels(snapshot: CircuitSnapshot): {
         break;
       }
       case 'RESISTOR':
+      case 'LDR':
+      case 'NTC':
+      case 'PTC':
+      case 'INDUCTOR':
       case 'BUZZER': {
-        const resistance =
+        const resistance = isExtraResistive(kind) ? effectiveResistance(node.data) :
           node.data.resistance ??
           definition.resistance ??
           (kind === 'BUZZER' ? DEFAULT_BUZZER_RESISTANCE : DEFAULT_RESISTANCE);
@@ -486,6 +495,9 @@ function buildCircuitModels(snapshot: CircuitSnapshot): {
         }
         break;
       }
+      case 'DIODE':
+      case 'SCHOTTKY':
+      case 'ZENER':
       case 'LED': {
         const anode = nodeAt(node.id, 'anode');
         const cathode = nodeAt(node.id, 'cathode');
@@ -494,10 +506,13 @@ function buildCircuitModels(snapshot: CircuitSnapshot): {
           componentId: node.id,
           anode,
           cathode,
-          forwardVoltage: findLedColor(node.data.ledColor).forwardVoltage,
+          kind,
+          forwardVoltage: kind === 'LED' ? findLedColor(node.data.ledColor).forwardVoltage : definition.forwardVoltage ?? 0.7,
+          breakdownVoltage: definition.breakdownVoltage,
         });
         break;
       }
+      case 'ELECTROLYTIC_CAPACITOR':
       case 'CAPACITOR':
         diagnostics.push({
           code: 'model-limitation',
@@ -731,19 +746,20 @@ function analyzeLinearSystem(
 
 function solveForLedStates(
   models: CircuitModels,
-  ledStates: Map<string, boolean>,
+  ledStates: Map<string, number>,
   options: Required<CircuitSolverOptions>,
 ): LedIterationResult {
   const voltageSources: VoltageSourceBranch[] = [...models.fixedSources];
   for (const led of models.leds) {
-    if (!ledStates.get(led.componentId)) continue;
+    const state = ledStates.get(led.componentId) ?? 0;
+    if (!state) continue;
     voltageSources.push({
       key: `led:${led.componentId}`,
       componentId: led.componentId,
-      kind: 'LED',
+      kind: led.kind,
       positive: led.anode,
       negative: led.cathode,
-      voltage: led.forwardVoltage,
+      voltage: state === -1 ? -(led.breakdownVoltage ?? 0) : led.forwardVoltage,
     });
   }
 
@@ -1004,9 +1020,9 @@ function collectPinsByRoot(
   return pinsByRoot;
 }
 
-function ledStateSignature(models: CircuitModels, states: Map<string, boolean>) {
+function ledStateSignature(models: CircuitModels, states: Map<string, number>) {
   return models.leds
-    .map((led) => `${led.componentId}:${states.get(led.componentId) ? '1' : '0'}`)
+    .map((led) => `${led.componentId}:${states.get(led.componentId) ?? 0}`)
     .join('|');
 }
 
@@ -1029,8 +1045,8 @@ export function solveCircuit(
   const models = built.models;
   const baseDiagnostics = built.diagnostics;
 
-  const ledStates = new Map<string, boolean>(
-    models.leds.map((led) => [led.componentId, false]),
+  const ledStates = new Map<string, number>(
+    models.leds.map((led) => [led.componentId, 0]),
   );
   const seenStates = new Set<string>([ledStateSignature(models, ledStates)]);
   let iterations = 0;
@@ -1057,11 +1073,11 @@ export function solveCircuit(
     const changedComponents: string[] = [];
 
     for (const led of models.leds) {
-      const isOn = ledStates.get(led.componentId) ?? false;
-      if (isOn) {
+      const state = ledStates.get(led.componentId) ?? 0;
+      if (state) {
         const current = solved.sourceCurrents.get(`led:${led.componentId}`) ?? 0;
-        if (current < -options.convergenceTolerance) {
-          ledStates.set(led.componentId, false);
+        if (current * state < -options.convergenceTolerance) {
+          ledStates.set(led.componentId, 0);
           changed = true;
           changedComponents.push(led.componentId);
         }
@@ -1073,7 +1089,12 @@ export function solveCircuit(
           cathodeVoltage !== undefined &&
           anodeVoltage - cathodeVoltage > led.forwardVoltage + options.convergenceTolerance
         ) {
-          ledStates.set(led.componentId, true);
+          ledStates.set(led.componentId, 1);
+          changed = true;
+          changedComponents.push(led.componentId);
+        } else if (led.breakdownVoltage !== undefined && anodeVoltage !== undefined &&
+          cathodeVoltage !== undefined && cathodeVoltage - anodeVoltage > led.breakdownVoltage + options.convergenceTolerance) {
+          ledStates.set(led.componentId, -1);
           changed = true;
           changedComponents.push(led.componentId);
         }
@@ -1248,7 +1269,7 @@ export function solveCircuit(
 
   // Resultados de fuentes ideales.
   for (const source of solved.activeSources) {
-    if (source.kind === 'LED') continue;
+    if (source.key.startsWith('led:')) continue;
     const current = sourceCurrents.get(source.key);
     if (current === undefined) continue;
     const power = source.voltage * current;
@@ -1273,7 +1294,7 @@ export function solveCircuit(
 
   // Resultados de LEDs (encendidos o en corte).
   for (const led of models.leds) {
-    const isOn = ledStates.get(led.componentId) ?? false;
+    const state = ledStates.get(led.componentId) ?? 0;
     const indexKey = `led:${led.componentId}`;
     const anodeVoltage = rootVoltages.get(led.anode);
     const cathodeVoltage = rootVoltages.get(led.cathode);
@@ -1282,17 +1303,17 @@ export function solveCircuit(
         ? anodeVoltage - cathodeVoltage
         : null;
 
-    if (isOn) {
+    if (state) {
       const current = sourceCurrents.get(indexKey) ?? 0;
-      const voltage = led.forwardVoltage;
+      const voltage = state === -1 ? -(led.breakdownVoltage ?? 0) : led.forwardVoltage;
       const power = voltage * current;
       components[led.componentId] = {
         ...components[led.componentId],
         voltage,
         current,
         power,
-        conducting: current > zeroTolerance,
-        polarity: 'forward',
+        conducting: Math.abs(current) > zeroTolerance,
+        polarity: state === -1 ? 'reverse' : 'forward',
       };
       checkBranches.push({
         key: indexKey,
@@ -1322,6 +1343,26 @@ export function solveCircuit(
         conducting: false,
         polarity: drop < -zeroTolerance ? 'reverse' : 'forward',
       };
+    }
+  }
+
+  for (const node of snapshot.nodes) {
+    if (node.data.kind === 'GROUND') {
+      components[node.id] = { ...components[node.id], voltage: pinVoltages[pinKey(node.id, 'ground')] ?? null, current: null, power: null };
+    }
+    if (node.data.kind === 'CAPACITOR' || node.data.kind === 'ELECTROLYTIC_CAPACITOR') {
+      const first = pinVoltages[pinKey(node.id, 'terminal1')];
+      const second = pinVoltages[pinKey(node.id, 'terminal2')];
+      const voltage = first != null && second != null ? first - second : null;
+      // Capacitores: estado estacionario DC, corriente cero.
+      // Mantener resultados históricos del capacitor genérico.
+      if (node.data.kind === 'ELECTROLYTIC_CAPACITOR') {
+        components[node.id] = { ...components[node.id], voltage, current: 0, power: 0 };
+        if (voltage != null && voltage < -zeroTolerance) solutionDiagnostics.push({
+          severity: 'warning', code: 'model-limitation', componentIds: [node.id],
+          message: 'Capacitor electrolítico con polaridad invertida: revisa los terminales + y −.',
+        });
+      }
     }
   }
 
@@ -1383,6 +1424,8 @@ export function solveCircuit(
     BATTERY: ['positive', 'negative'],
     POWER_SUPPLY: ['positive', 'negative'],
     RESISTOR: ['terminal1', 'terminal2'],
+    LDR: ['terminal1', 'terminal2'], NTC: ['terminal1', 'terminal2'], PTC: ['terminal1', 'terminal2'], INDUCTOR: ['terminal1', 'terminal2'],
+    DIODE: ['anode', 'cathode'], SCHOTTKY: ['anode', 'cathode'], ZENER: ['anode', 'cathode'],
     BUZZER: ['terminal1', 'terminal2'],
     LED: ['anode', 'cathode'],
     POTENTIOMETER: ['terminal1', 'terminal2'],
