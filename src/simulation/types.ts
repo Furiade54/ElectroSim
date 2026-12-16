@@ -23,7 +23,7 @@ export interface SimulationFix {
   label: string;
 }
 
-export type ActuatorKind = 'LED' | 'BUZZER';
+export type ActuatorKind = 'LED' | 'BUZZER' | 'LED_STRIP' | 'LAMP';
 
 /** Estado eléctrico individual de un actuador, extensible a nuevos tipos. */
 export interface ActuatorState {
@@ -44,6 +44,8 @@ export interface SimulationOutcome {
   flow: EdgeFlow;
   /** Estados por actuador (clave = id del componente). */
   actuators?: Record<string, ActuatorState>;
+  temporal?: import('./transient/engine').TemporalOutcome['temporal'];
+  measurements?: Record<string, { voltage: number | null; current: number | null; power: number | null }>;
   /** Corrección sugerida para aplicar con un clic, si el problema tiene arreglo directo. */
   fix?: SimulationFix;
 }

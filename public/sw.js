@@ -1,4 +1,4 @@
-const CACHE_NAME = 'electrosim-v1';
+const CACHE_NAME = 'electrosim-v3-temporal';
 
 const APP_SHELL = [
   '/',

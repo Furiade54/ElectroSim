@@ -29,7 +29,7 @@ export function TopBar({ jsonOpen = false, onToggleJson }: TopBarProps = {}) {
 
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/70 px-3 sm:gap-4 sm:px-4">
+      <header className="electro-topbar flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/70 px-3 sm:gap-4 sm:px-4">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <div className="grid size-8 shrink-0 place-items-center rounded-md bg-emerald-500/10 ring-1 ring-emerald-500/30">
             <CircuitBoard className="size-5 text-emerald-400" />
@@ -54,7 +54,7 @@ export function TopBar({ jsonOpen = false, onToggleJson }: TopBarProps = {}) {
           />
         </label>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="electro-actions flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
           <div className={`flex items-center gap-2 ${meta.text}`}>
             <span className={`size-2 rounded-full ${meta.dot}`} />
             <span className="hidden text-xs sm:inline">{meta.label}</span>
@@ -99,22 +99,24 @@ export function TopBar({ jsonOpen = false, onToggleJson }: TopBarProps = {}) {
 
           <button
             type="button"
+            aria-label="Iniciar simulación"
             onClick={startSimulation}
             disabled={status === 'running'}
             className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-emerald-500/30 disabled:text-emerald-200/40 sm:px-3.5 sm:text-xs"
           >
             <Play className="size-3.5 fill-current" />
-            PLAY
+            <span className="hidden min-[390px]:inline">PLAY</span>
           </button>
 
           <button
             type="button"
+            aria-label="Detener simulación"
             onClick={stopSimulation}
             disabled={status === 'idle'}
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition hover:border-red-500/40 hover:bg-slate-700 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3.5 sm:text-xs"
           >
             <Square className="size-3.5 fill-current" />
-            STOP
+            <span className="hidden min-[390px]:inline">STOP</span>
           </button>
         </div>
       </header>

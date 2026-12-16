@@ -1,0 +1,99 @@
+{
+  "projectName": "Divisor de tensión con LDR",
+  "nodes": [
+    {
+      "id": "b",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "BATTERY",
+        "voltage": 9,
+        "flipped": true
+      }
+    },
+    {
+      "id": "ldr",
+      "type": "circuit",
+      "position": {
+        "x": 190,
+        "y": 0
+      },
+      "data": {
+        "kind": "LDR",
+        "resistance": 10000,
+        "lightLevel": 50
+      }
+    },
+    {
+      "id": "r",
+      "type": "circuit",
+      "position": {
+        "x": 390,
+        "y": 0
+      },
+      "data": {
+        "kind": "RESISTOR",
+        "resistance": 10000
+      }
+    },
+    {
+      "id": "g1",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 160
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g2",
+      "type": "circuit",
+      "position": {
+        "x": 390,
+        "y": 160
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "ldr",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "e2",
+      "type": "smoothstep",
+      "source": "ldr",
+      "sourceHandle": "terminal2",
+      "target": "r",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "e3",
+      "type": "smoothstep",
+      "source": "r",
+      "sourceHandle": "terminal2",
+      "target": "g2",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "e4",
+      "type": "smoothstep",
+      "source": "g1",
+      "sourceHandle": "ground",
+      "target": "b",
+      "targetHandle": "negative"
+    }
+  ]
+}

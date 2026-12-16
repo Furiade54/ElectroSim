@@ -135,9 +135,17 @@ function buildConductiveAdjacency(
     switch (kind) {
       case 'RESISTOR':
       case 'BUZZER':
+      case 'LDR':
+      case 'NTC':
+      case 'PTC':
+      case 'INDUCTOR':
+      case 'ELECTROLYTIC_CAPACITOR':
       case 'CAPACITOR':
         linkPins(node.id, kind, ['terminal1', 'terminal2']);
         break;
+      case 'DIODE':
+      case 'SCHOTTKY':
+      case 'ZENER':
       case 'LED':
         linkPins(node.id, kind, ['anode', 'cathode']);
         break;

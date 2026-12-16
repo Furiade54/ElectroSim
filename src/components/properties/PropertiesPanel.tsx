@@ -9,6 +9,9 @@ import {
   DEFAULT_WATER_THRESHOLD,
   describePin,
   findLedColor,
+  isExtraResistive,
+  effectiveResistance,
+  isCapacitorKind,
   formatCapacitance,
   formatCurrentLimit,
   formatPower,
@@ -25,6 +28,7 @@ import {
 import { findWireColor, WIRE_COLORS } from '../../circuit/wires';
 import { isElectrodeSubmerged } from '../../circuit/water-sensor';
 import { COMPONENT_SYMBOLS } from '../library/component-symbols';
+import { TemporalProperties } from './TemporalProperties';
 import { useEditorStore } from '../../store/editor-store';
 
 export function PropertiesPanel() {
@@ -35,6 +39,7 @@ export function PropertiesPanel() {
   const setLedColor = useEditorStore((state) => state.setLedColor);
   const setTolerance = useEditorStore((state) => state.setTolerance);
   const toggleSwitch = useEditorStore((state) => state.toggleSwitch);
+  const setSensorInput = useEditorStore(state => state.setSensorInput);
   const setPotentiometerPosition = useEditorStore((state) => state.setPotentiometerPosition);
   const setWaterLevel = useEditorStore((state) => state.setWaterLevel);
   const setAlarmThreshold = useEditorStore((state) => state.setAlarmThreshold);
@@ -46,12 +51,14 @@ export function PropertiesPanel() {
 
   const selectedLedColor = selectedNode ? findLedColor(selectedNode.data.ledColor) : null;
   const nodeKind = selectedNode?.data.kind;
+  const temporal = useEditorStore(state=>!!state.simulation?.temporal);
+  const measurement = useEditorStore(state => selectedNode ? state.simulation?.measurements?.[selectedNode.id] : undefined);
   const isSource = nodeKind === 'BATTERY' || nodeKind === 'POWER_SUPPLY';
   const isResistive =
     nodeKind === 'RESISTOR' ||
     nodeKind === 'WATER_GLASS' ||
     nodeKind === 'POTENTIOMETER' ||
-    nodeKind === 'BUZZER';
+    nodeKind === 'BUZZER' || isExtraResistive(nodeKind);
   const isPotentiometer = nodeKind === 'POTENTIOMETER';
   const potentiometerPosition = Math.min(
     1,
@@ -182,13 +189,13 @@ export function PropertiesPanel() {
                 </dd>
               </div>
             )}
-            {nodeKind === 'CAPACITOR' && (
+            {isCapacitorKind(nodeKind) && (
               <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
                 <dt className="text-slate-500">Capacitancia</dt>
                 <dd className="text-right text-slate-400">
                   {formatCapacitance(
                     selectedNode.data.capacitance ??
-                      COMPONENT_BY_KIND.CAPACITOR.capacitance ??
+                      COMPONENT_BY_KIND[selectedNode.data.kind].capacitance ??
                       0,
                   )}
                 </dd>
@@ -202,6 +209,34 @@ export function PropertiesPanel() {
             </div>
           </dl>
 
+          {measurement && (
+            <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3">
+              <p className="mb-2 text-xs font-medium text-emerald-300">{temporal?'Mediciones instantáneas':'Mediciones DC'}</p>
+              <dl className="grid grid-cols-2 gap-2 text-xs">
+                <dt className="text-slate-400">Tensión</dt><dd className="text-right font-mono">{measurement.voltage == null ? '—' : `${measurement.voltage.toFixed(3)} V`}</dd>
+                <dt className="text-slate-400">Corriente</dt><dd className="text-right font-mono">{measurement.current == null ? '—' : `${(measurement.current * 1000).toFixed(3)} mA`}</dd>
+                <dt className="text-slate-400">Potencia</dt><dd className="text-right font-mono">{measurement.power == null ? '—' : `${(measurement.power * 1000).toFixed(3)} mW`}</dd>
+              </dl>
+            </div>
+          )}
+          <TemporalProperties node={selectedNode}/>
+          {(nodeKind === 'LDR' || nodeKind === 'NTC' || nodeKind === 'PTC') && (
+            <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-900 p-3">
+              <div className="flex justify-between gap-1 text-xs text-slate-300">
+                <label htmlFor="sensor-input">{nodeKind === 'LDR' ? 'Iluminación relativa' : 'Temperatura'}</label>
+                <span className="font-mono text-emerald-300">{nodeKind === 'LDR'
+                  ? `${selectedNode.data.lightLevel ?? 50}%` : `${selectedNode.data.temperature ?? 25} °C`}</span>
+              </div>
+              <input id="sensor-input" type="range" min={0} max={100} step={1}
+                value={nodeKind === 'LDR' ? selectedNode.data.lightLevel ?? 50 : selectedNode.data.temperature ?? 25}
+                onChange={event => setSensorInput(selectedNode.id, Number(event.target.value))}
+                className="w-full accent-emerald-400" />
+              <p className="text-xs text-slate-400">Resistencia efectiva: <strong className="text-slate-200">{formatResistance(effectiveResistance(selectedNode.data))}</strong></p>
+              <p className="text-[11px] text-slate-500">Modelo educativo aproximado; ajusta la resistencia nominal en el lienzo ({nodeKind === 'LDR' ? 'al 50% de luz' : 'a 25 °C'}).</p>
+            </div>
+          )}
+          {nodeKind === 'INDUCTOR' && <p className="text-xs leading-relaxed text-slate-400">Toca el valor del devanado en el lienzo para ajustar su resistencia. En modo Tiempo usa la inductancia y la resistencia del devanado; en AUTO DC estacionario solo utiliza la resistencia.</p>}
+          {nodeKind === 'GROUND' && <p className="text-xs text-slate-400">Todos los símbolos GND comparten el mismo nodo. No es una fuente de alimentación.</p>}
           {nodeKind === 'POWER_SUPPLY' && (
             <p className="text-[10px] leading-relaxed text-slate-600">
               Doble clic sobre el voltaje o la corriente de la fuente en el lienzo para ajustarlos.
@@ -292,7 +327,7 @@ export function PropertiesPanel() {
             </div>
           )}
 
-          {nodeKind === 'CAPACITOR' && (
+          {isCapacitorKind(nodeKind) && (
             <p className="text-[10px] leading-relaxed text-slate-600">
               Doble clic sobre el valor para ajustar la capacitancia; se admiten formatos como
               «100uF» o «0,1mF». En corriente continua el capacitor se carga y después bloquea el
@@ -644,7 +679,7 @@ export function PropertiesPanel() {
       )}
 
       <div className="border-t border-slate-800 px-4 py-2.5">
-        <p className="font-mono text-[10px] text-slate-600">ElectroSim v0.1.0 · Sprint 4</p>
+        <p className="font-mono text-[10px] text-slate-600">ElectroSim v0.3.0 · DC / AC</p>
       </div>
     </aside>
   );

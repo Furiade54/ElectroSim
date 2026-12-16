@@ -23,6 +23,7 @@ import { createEdgeId, normalizeEdgeIds } from '../circuit/connections/edge-id';
 import { findTolerance } from '../circuit/resistor-colors';
 import { findWireColor } from '../circuit/wires';
 import type { WireColor } from '../circuit/wires';
+import { TransientEngine, needsTransient } from '../simulation/transient/engine';
 import { analyzeElectricalCircuit } from '../simulation/analog/electrical-analysis';
 import { buildSimulationDiagnostics } from '../simulation/diagnostics';
 import {
@@ -45,6 +46,9 @@ interface EditorState {
   projectName: string;
   setProjectName: (name: string) => void;
   status: SimulationStatus;
+  simulationMode: 'auto' | 'temporal';
+  setSimulationMode: (mode: 'auto' | 'temporal') => void;
+  setModelParameter: (nodeId: string, field: string, value: number) => void;
   simulation: SimulationOutcome | null;
   messages: ConsoleMessage[];
   nodes: CircuitNode[];
@@ -63,6 +67,7 @@ interface EditorState {
   pasteNodes: () => void;
   selectNode: (nodeId: string) => void;
   setResistance: (nodeId: string, resistance: number) => void;
+  setSensorInput: (nodeId: string, value: number) => void;
   setPotentiometerPosition: (nodeId: string, position: number) => void;
   setWaterLevel: (nodeId: string, level: number) => void;
   setAlarmThreshold: (nodeId: string, threshold: number) => void;
@@ -87,6 +92,9 @@ interface EditorState {
 }
 
 let nextMessageId = 1;
+let temporalLoop: ReturnType<typeof setInterval> | undefined;
+let temporalEngine: TransientEngine | undefined;
+function stopTemporalLoop(){ if(temporalLoop !== undefined) clearInterval(temporalLoop); temporalLoop=undefined; temporalEngine=undefined; }
 let fallbackId = 0;
 const PASTE_OFFSET = 40;
 let nodeClipboard: { data: CircuitNode['data']; position: XYPosition }[] = [];
@@ -116,6 +124,7 @@ function hasStructuralChange(changes: { toArray(): { type: string }[] }) {
 export const useEditorStore = create<EditorState>((set, get) => ({
   projectName: '',
   status: 'idle',
+  simulationMode: 'auto',
   simulation: null,
   messages: [],
   nodes: [],
@@ -123,6 +132,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   draggingComponent: null,
   pendingDrop: null,
 
+  setSimulationMode: (mode) => { stopTemporalLoop(); set({simulationMode:mode,status:'idle',simulation:null}); },
+  setModelParameter: (nodeId,field,value) => {
+    const allowed=['voltage','frequency','dutyCycle','inductance','breakover','gain','thresholdVoltage','gateCurrent','holdingCurrent','ratedPower','resistance'];
+    if(!allowed.includes(field)||!Number.isFinite(value)||value<0||(value===0&&field!=='dutyCycle'))return;
+    const node=get().nodes.find(n=>n.id===nodeId);
+    if(!node)return;
+    const max: Record<string,number>={voltage:1000,frequency:1000,dutyCycle:100,inductance:100,breakover:300,gain:100000,thresholdVoltage:30,gateCurrent:1,holdingCurrent:1,ratedPower:10000,resistance:1e9};
+    if(value>max[field])return;
+    const live=get().status==='running'&&temporalEngine&&field!=='frequency';
+    if(!live)stopTemporalLoop();
+    set(state=>({nodes:state.nodes.map(n=>n.id===nodeId?{...n,data:{...n.data,[field]:value}}:n),...(live?{}:{status:'idle' as const,simulation:null})}));
+    if(live&&temporalEngine)temporalEngine.snapshot.nodes=get().nodes;
+  },
   setProjectName: (name) => set({ projectName: name }),
 
   setDraggingComponent: (kind) => set({ draggingComponent: kind }),
@@ -267,11 +289,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       edges: state.edges.map((edge) => (edge.selected ? { ...edge, selected: false } : edge)),
     })),
 
+  setSensorInput: (nodeId, value) => {
+    const node = get().nodes.find(n => n.id === nodeId);
+    if (!node || !Number.isFinite(value)) return;
+    const kind = node.data.kind;
+    if (kind !== 'LDR' && kind !== 'NTC' && kind !== 'PTC') return;
+    const field = kind === 'LDR' ? 'lightLevel' : 'temperature';
+    const previousRunning = get().status === 'running';
+    set(state => ({
+      nodes: state.nodes.map(n => n.id === nodeId ? {...n, data: {...n.data, [field]: Math.min(100, Math.max(0, value))}} : n),
+      simulation: null, status: 'idle',
+    }));
+    if (previousRunning) get().startSimulation();
+  },
+
   setResistance: (nodeId, resistance) => {
+    if (!Number.isFinite(resistance) || resistance <= 0) return;
     const node = get().nodes.find((candidate) => candidate.id === nodeId);
     if (
       !node ||
-      (node.data.kind !== 'RESISTOR' &&
+      (COMPONENT_BY_KIND[node.data.kind].resistance === undefined && node.data.kind !== 'RESISTOR' &&
         node.data.kind !== 'WATER_GLASS' &&
         node.data.kind !== 'POTENTIOMETER' &&
         node.data.kind !== 'BUZZER')
@@ -304,15 +341,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (!node || node.data.kind !== 'POTENTIOMETER') return;
 
     const clamped = Math.min(1, Math.max(0, position));
+    const live=get().status==='running'&&!!temporalEngine;
     set((state) => ({
       nodes: state.nodes.map((candidate) =>
         candidate.id === nodeId
           ? { ...candidate, data: { ...candidate.data, position: clamped } }
           : candidate,
       ),
-      simulation: null,
-      status: 'idle',
+      ...(live?{}:{simulation:null,status:'idle' as const}),
     }));
+    if(live&&temporalEngine)temporalEngine.snapshot.nodes=get().nodes;
     get().log('info', `Cursor del potenciómetro al ${Math.round(clamped * 100)} %.`);
   },
 
@@ -352,7 +390,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setCapacitance: (nodeId, capacitance) => {
     const node = get().nodes.find((candidate) => candidate.id === nodeId);
-    if (!node || node.data.kind !== 'CAPACITOR') return;
+    if (!node || (node.data.kind !== 'CAPACITOR' && node.data.kind !== 'ELECTROLYTIC_CAPACITOR') || !Number.isFinite(capacitance) || capacitance <= 0) return;
 
     set((state) => ({
       nodes: state.nodes.map((candidate) =>
@@ -437,7 +475,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     get().log('info', `Interruptor ${closed ? 'cerrado' : 'abierto'}.`);
 
     // El interruptor afecta en vivo: no hace falta volver a pulsar PLAY.
-    if (wasRunning) {
+    if (wasRunning && temporalEngine) { temporalEngine.snapshot.nodes=get().nodes; }
+    else if (wasRunning) {
       set({ status: 'idle' });
       get().startSimulation();
     }
@@ -445,7 +484,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setLedColor: (nodeId, color) => {
     const node = get().nodes.find((candidate) => candidate.id === nodeId);
-    if (!node || node.data.kind !== 'LED') return;
+    if (!node || (node.data.kind !== 'LED' && node.data.kind !== 'LED_STRIP')) return;
 
     set((state) => ({
       nodes: state.nodes.map((candidate) =>
@@ -515,6 +554,33 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (get().status === 'running') return;
 
     const { nodes, edges } = get();
+    stopTemporalLoop();
+    if(get().simulationMode==='temporal'||needsTransient({nodes,edges})){
+      try{
+        const engine=new TransientEngine({nodes,edges});
+        temporalEngine=engine;
+        const outcome=engine.advance(.01);
+        set({status:'running',simulation:outcome});
+        get().log('success','Motor temporal activo: AC, pulsos, carga/descarga y semiconductores. Modelos educativos.');
+        const floating=nodes.filter(n=>n.data.kind==='TIMER_555'&&!edges.some(e=>(e.source===n.id&&e.sourceHandle==='reset')||(e.target===n.id&&e.targetHandle==='reset')));
+        if(floating.length)get().log('warning','555: reset sin conectar se interpreta con pull-up débil en este modelo.');
+        temporalLoop=setInterval(()=>{
+          if(temporalEngine!==engine||get().status!=='running'){stopTemporalLoop();return;}
+          try{
+            // Bounded work per tick: simulator time may run slower on a phone.
+            const next=engine.advance(.035,360);
+            set({simulation:next});
+          }catch(err){
+            stopTemporalLoop();set({status:'stopped',simulation:null});
+            get().log('error',err instanceof Error?err.message:String(err));
+          }
+        },45);
+      }catch(err){
+        stopTemporalLoop();set({status:'stopped',simulation:null});
+        get().log('error',err instanceof Error?err.message:String(err));
+      }
+      return;
+    }
     const result = analyzeElectricalCircuit({ nodes, edges });
 
     const active = result.active;
@@ -527,6 +593,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         current: result.current,
         flow: result.flow,
         actuators: result.actuators ?? {},
+        measurements: result.solution.success ? result.solution.components : undefined,
         ...(result.fix ? { fix: result.fix } : {}),
       },
     });
@@ -537,6 +604,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   stopSimulation: () => {
+    stopTemporalLoop();
     if (get().status === 'idle') return;
     set({ status: 'stopped', simulation: null });
     get().log('warning', 'Simulación detenida. Los componentes vuelven a su estado inicial.');

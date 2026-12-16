@@ -17,6 +17,7 @@ import type { TopologyValidationResult } from '../../circuit/validation/topology
 import { resolveWaterSensor } from '../../circuit/water-sensor';
 import type { WaterSensorState } from '../../circuit/water-sensor';
 import type { CircuitNode, ComponentKind } from '../../types';
+import { simulateExtendedDC, usesExtendedDC } from './extended-dc';
 import { solveCircuit } from './circuit-solver';
 import type { CircuitSolution } from './circuit-solver';
 import type {
@@ -605,7 +606,12 @@ function simulateCore({ nodes, edges }: CircuitSnapshot): SimulationResult {
     internalLinks: Array<{ from: string; to: string }> = [],
   ): EdgeFlow {
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
-    const links = buildExternalLinks(liveEdges);
+    const grounds = nodes.filter(node => node.data.kind === 'GROUND');
+    const virtual = grounds.slice(1).map((node, i) => ({
+      id: `__ground_virtual_${i}`, source: grounds[0].id, sourceHandle: 'ground',
+      target: node.id, targetHandle: 'ground',
+    }));
+    const links = buildExternalLinks([...liveEdges, ...virtual]);
     const path = findPath(
       nodesById,
       links,
@@ -618,7 +624,7 @@ function simulateCore({ nodes, edges }: CircuitSnapshot): SimulationResult {
 
     const flow: EdgeFlow = {};
     for (const move of path ?? []) {
-      if (move.via === 'external' && move.edgeId) {
+      if (move.via === 'external' && move.edgeId && !virtual.some(e => e.id === move.edgeId)) {
         flow[move.edgeId] = move.reversed ? 'reverse' : 'forward';
       }
     }
@@ -1765,6 +1771,7 @@ function buildComponentAnalyses(
 
 /** Ejecuta el comportamiento eléctrico y devuelve el resultado clásico. */
 export function simulateElectricalCircuit(snapshot: CircuitSnapshot): SimulationResult {
+  if (usesExtendedDC(snapshot)) return simulateExtendedDC(snapshot, solveCircuit(snapshot));
   const result = simulateCore(snapshot);
   return { ...result, actuators: buildActuatorStates(snapshot.nodes, result) };
 }
@@ -1774,15 +1781,19 @@ export function simulateElectricalCircuit(snapshot: CircuitSnapshot): Simulation
  * Añade la validación estructural y el estado individual de cada componente.
  */
 export function analyzeElectricalCircuit(snapshot: CircuitSnapshot): ElectricalAnalysis {
-  const result = simulateCore(snapshot);
+  const solution = solveCircuit(snapshot);
+  const extended = usesExtendedDC(snapshot);
+  const result = extended ? simulateExtendedDC(snapshot, solution) : simulateCore(snapshot);
   const withActuators: SimulationResult = {
     ...result,
-    actuators: buildActuatorStates(snapshot.nodes, result),
+    actuators: result.actuators ?? buildActuatorStates(snapshot.nodes, result),
   };
   return {
     ...withActuators,
     topology: validateTopology({ nodes: snapshot.nodes, edges: snapshot.edges }),
-    components: buildComponentAnalyses(snapshot.nodes, snapshot.edges, withActuators),
-    solution: solveCircuit(snapshot),
+    components: extended ? Object.fromEntries(Object.entries(solution.components).map(([id, item]) => [
+      id, { ...item, state: item.conducting ? 'conducting' : 'idle' } as ComponentElectricalAnalysis,
+    ])) : buildComponentAnalyses(snapshot.nodes, snapshot.edges, withActuators),
+    solution,
   };
 }

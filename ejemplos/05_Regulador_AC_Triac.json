@@ -1,0 +1,207 @@
+{
+  "projectName": "Regulador de luz AC virtual · DIAC y TRIAC",
+  "nodes": [
+    {
+      "id": "a",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 50
+      },
+      "data": {
+        "kind": "AC_SOURCE",
+        "voltage": 48,
+        "frequency": 60,
+        "flipped": true
+      }
+    },
+    {
+      "id": "lamp",
+      "type": "circuit",
+      "position": {
+        "x": 650,
+        "y": 50
+      },
+      "data": {
+        "kind": "LAMP",
+        "voltage": 48,
+        "ratedPower": 12
+      }
+    },
+    {
+      "id": "pot",
+      "type": "circuit",
+      "position": {
+        "x": 190,
+        "y": 50
+      },
+      "data": {
+        "kind": "POTENTIOMETER",
+        "resistance": 8000,
+        "position": 0.35
+      }
+    },
+    {
+      "id": "r",
+      "type": "circuit",
+      "position": {
+        "x": 375,
+        "y": 50
+      },
+      "data": {
+        "kind": "RESISTOR",
+        "resistance": 1000
+      }
+    },
+    {
+      "id": "d",
+      "type": "circuit",
+      "position": {
+        "x": 490,
+        "y": 230
+      },
+      "data": {
+        "kind": "DIAC",
+        "breakover": 32
+      }
+    },
+    {
+      "id": "t",
+      "type": "circuit",
+      "position": {
+        "x": 650,
+        "y": 230
+      },
+      "data": {
+        "kind": "TRIAC"
+      }
+    },
+    {
+      "id": "c",
+      "type": "circuit",
+      "position": {
+        "x": 375,
+        "y": 230
+      },
+      "data": {
+        "kind": "CAPACITOR",
+        "capacitance": 1e-06
+      }
+    },
+    {
+      "id": "g",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 400
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g2",
+      "type": "circuit",
+      "position": {
+        "x": 375,
+        "y": 400
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g3",
+      "type": "circuit",
+      "position": {
+        "x": 650,
+        "y": 400
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "w1",
+      "type": "smoothstep",
+      "source": "a",
+      "sourceHandle": "positive",
+      "target": "lamp",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w2",
+      "type": "smoothstep",
+      "source": "lamp",
+      "sourceHandle": "terminal2",
+      "target": "t",
+      "targetHandle": "mt2"
+    },
+    {
+      "id": "w3",
+      "type": "smoothstep",
+      "source": "t",
+      "sourceHandle": "mt1",
+      "target": "g3",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w4",
+      "type": "smoothstep",
+      "source": "a",
+      "sourceHandle": "negative",
+      "target": "g",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w5",
+      "type": "smoothstep",
+      "source": "a",
+      "sourceHandle": "positive",
+      "target": "pot",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w6",
+      "type": "smoothstep",
+      "source": "pot",
+      "sourceHandle": "wiper",
+      "target": "r",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w7",
+      "type": "smoothstep",
+      "source": "r",
+      "sourceHandle": "terminal2",
+      "target": "c",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w8",
+      "type": "smoothstep",
+      "source": "c",
+      "sourceHandle": "terminal2",
+      "target": "g2",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w9",
+      "type": "smoothstep",
+      "source": "c",
+      "sourceHandle": "terminal1",
+      "target": "d",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w10",
+      "type": "smoothstep",
+      "source": "d",
+      "sourceHandle": "terminal2",
+      "target": "t",
+      "targetHandle": "gate"
+    }
+  ]
+}

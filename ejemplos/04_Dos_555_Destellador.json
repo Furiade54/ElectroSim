@@ -1,0 +1,310 @@
+{
+  "projectName": "Destellador rojo y azul · dos 555",
+  "nodes": [
+    {
+      "id": "b",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 60
+      },
+      "data": {
+        "kind": "BATTERY",
+        "voltage": 12,
+        "flipped": true
+      }
+    },
+    {
+      "id": "ra",
+      "type": "circuit",
+      "position": {
+        "x": 240,
+        "y": 0
+      },
+      "data": {
+        "kind": "RESISTOR",
+        "resistance": 1000
+      }
+    },
+    {
+      "id": "rb",
+      "type": "circuit",
+      "position": {
+        "x": 440,
+        "y": 0
+      },
+      "data": {
+        "kind": "RESISTOR",
+        "resistance": 100000
+      }
+    },
+    {
+      "id": "u1",
+      "type": "circuit",
+      "position": {
+        "x": 200,
+        "y": 190
+      },
+      "data": {
+        "kind": "TIMER_555"
+      }
+    },
+    {
+      "id": "u2",
+      "type": "circuit",
+      "position": {
+        "x": 580,
+        "y": 190
+      },
+      "data": {
+        "kind": "TIMER_555"
+      }
+    },
+    {
+      "id": "c",
+      "type": "circuit",
+      "position": {
+        "x": 450,
+        "y": 390
+      },
+      "data": {
+        "kind": "ELECTROLYTIC_CAPACITOR",
+        "capacitance": 4.7e-06
+      }
+    },
+    {
+      "id": "red",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 190
+      },
+      "data": {
+        "kind": "LED_STRIP",
+        "voltage": 12,
+        "ledColor": "red",
+        "resistance": 100
+      }
+    },
+    {
+      "id": "blue",
+      "type": "circuit",
+      "position": {
+        "x": 900,
+        "y": 190
+      },
+      "data": {
+        "kind": "LED_STRIP",
+        "voltage": 12,
+        "ledColor": "blue",
+        "resistance": 100
+      }
+    },
+    {
+      "id": "g",
+      "type": "circuit",
+      "position": {
+        "x": 0,
+        "y": 400
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g2",
+      "type": "circuit",
+      "position": {
+        "x": 230,
+        "y": 470
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g3",
+      "type": "circuit",
+      "position": {
+        "x": 650,
+        "y": 470
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    },
+    {
+      "id": "g4",
+      "type": "circuit",
+      "position": {
+        "x": 900,
+        "y": 400
+      },
+      "data": {
+        "kind": "GROUND"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "w1",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "ra",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w2",
+      "type": "smoothstep",
+      "source": "ra",
+      "sourceHandle": "terminal2",
+      "target": "rb",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w3",
+      "type": "smoothstep",
+      "source": "ra",
+      "sourceHandle": "terminal2",
+      "target": "u1",
+      "targetHandle": "discharge"
+    },
+    {
+      "id": "w4",
+      "type": "smoothstep",
+      "source": "rb",
+      "sourceHandle": "terminal2",
+      "target": "u1",
+      "targetHandle": "trigger"
+    },
+    {
+      "id": "w5",
+      "type": "smoothstep",
+      "source": "u1",
+      "sourceHandle": "trigger",
+      "target": "u1",
+      "targetHandle": "threshold"
+    },
+    {
+      "id": "w6",
+      "type": "smoothstep",
+      "source": "rb",
+      "sourceHandle": "terminal2",
+      "target": "c",
+      "targetHandle": "terminal1"
+    },
+    {
+      "id": "w7",
+      "type": "smoothstep",
+      "source": "c",
+      "sourceHandle": "terminal2",
+      "target": "g2",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w8",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "u1",
+      "targetHandle": "vcc"
+    },
+    {
+      "id": "w9",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "u1",
+      "targetHandle": "reset"
+    },
+    {
+      "id": "w10",
+      "type": "smoothstep",
+      "source": "u1",
+      "sourceHandle": "ground",
+      "target": "g2",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w11",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "negative",
+      "target": "g",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w12",
+      "type": "smoothstep",
+      "source": "u1",
+      "sourceHandle": "output",
+      "target": "red",
+      "targetHandle": "anode"
+    },
+    {
+      "id": "w13",
+      "type": "smoothstep",
+      "source": "red",
+      "sourceHandle": "cathode",
+      "target": "g",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w14",
+      "type": "smoothstep",
+      "source": "u1",
+      "sourceHandle": "output",
+      "target": "u2",
+      "targetHandle": "trigger"
+    },
+    {
+      "id": "w15",
+      "type": "smoothstep",
+      "source": "u2",
+      "sourceHandle": "trigger",
+      "target": "u2",
+      "targetHandle": "threshold"
+    },
+    {
+      "id": "w16",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "u2",
+      "targetHandle": "vcc"
+    },
+    {
+      "id": "w17",
+      "type": "smoothstep",
+      "source": "b",
+      "sourceHandle": "positive",
+      "target": "u2",
+      "targetHandle": "reset"
+    },
+    {
+      "id": "w18",
+      "type": "smoothstep",
+      "source": "u2",
+      "sourceHandle": "ground",
+      "target": "g3",
+      "targetHandle": "ground"
+    },
+    {
+      "id": "w19",
+      "type": "smoothstep",
+      "source": "u2",
+      "sourceHandle": "output",
+      "target": "blue",
+      "targetHandle": "anode"
+    },
+    {
+      "id": "w20",
+      "type": "smoothstep",
+      "source": "blue",
+      "sourceHandle": "cathode",
+      "target": "g4",
+      "targetHandle": "ground"
+    }
+  ]
+}

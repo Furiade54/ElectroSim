@@ -18,7 +18,10 @@ export type PinId =
   | 'deepLeft'
   | 'surfaceRight'
   | 'deepRight'
-  | 'wiper';
+  | 'wiper'
+  | 'ground' | 'vcc' | 'trigger' | 'output' | 'reset' | 'control' | 'threshold' | 'discharge'
+  | 'mt1' | 'mt2' | 'gate' | 'drain' | 'source' | 'ac1' | 'ac2'
+  | 'inputPlus' | 'inputMinus' | 'coilPlus' | 'coilMinus' | 'common' | 'normallyOpen' | 'normallyClosed';
 
 export interface PinDefinition {
   id: PinId;
@@ -61,12 +64,23 @@ export interface ComponentDefinition {
   capacitance?: number;
   /** Caída de tensión directa, en voltios. */
   forwardVoltage?: number;
+  /** Tensión de ruptura inversa, para el diodo Zener. */
+  breakdownVoltage?: number;
   /** Corriente directa máxima, en amperios. */
   maxCurrent?: number;
   /** Corriente mínima de funcionamiento (zumbador), en amperios. */
   minCurrent?: number;
   /** Potencia máxima que puede disipar, en vatios. */
   maxPower?: number;
+  frequency?: number;
+  dutyCycle?: number;
+  inductance?: number;
+  breakover?: number;
+  gain?: number;
+  thresholdVoltage?: number;
+  gateCurrent?: number;
+  holdingCurrent?: number;
+  ratedPower?: number;
 }
 
 export const DEFAULT_RESISTANCE = 1000;
@@ -122,7 +136,19 @@ export function findLedColor(color: LedColor | undefined): LedColorDefinition {
   return LED_COLORS.find((option) => option.id === color) ?? LED_COLORS[0];
 }
 
+const passivePins: PinDefinition[] = [
+  { id: 'terminal1', label: 'Terminal 1', shortLabel: '1', side: 'left' },
+  { id: 'terminal2', label: 'Terminal 2', shortLabel: '2', side: 'right' },
+];
+const diodePins: PinDefinition[] = [
+  { id: 'anode', label: 'Ánodo', shortLabel: 'A', side: 'left' },
+  { id: 'cathode', label: 'Cátodo', shortLabel: 'K', side: 'right' },
+];
+
 export const COMPONENT_CATALOG: ComponentDefinition[] = [
+  { kind: 'GROUND', name: 'Tierra (GND)', spec: 'Referencia común de 0 V', pins: [
+    { id: 'ground', label: 'Tierra', shortLabel: 'GND', side: 'top' },
+  ] },
   {
     kind: 'BATTERY',
     name: 'Batería',
@@ -232,6 +258,86 @@ export const COMPONENT_CATALOG: ComponentDefinition[] = [
   },
 ];
 
+export const EXTRA_COMPONENTS: ComponentDefinition[] = [
+  { kind: 'DIODE', name: 'Diodo de silicio', spec: 'Rectificador · Vf ≈ 0,7 V', forwardVoltage: 0.7, pins: diodePins },
+  { kind: 'SCHOTTKY', name: 'Diodo Schottky', spec: 'Baja caída directa · Vf ≈ 0,3 V', forwardVoltage: 0.3, pins: diodePins },
+  { kind: 'ZENER', name: 'Diodo Zener', spec: 'Vf ≈ 0,7 V · Vz ≈ 5,1 V', forwardVoltage: 0.7, breakdownVoltage: 5.1, pins: diodePins },
+  { kind: 'LDR', name: 'Fotorresistencia (LDR)', spec: 'Resistencia equivalente según luz · ajustable', resistance: 10000, pins: passivePins },
+  { kind: 'NTC', name: 'Termistor NTC', spec: 'Resistencia equivalente según temperatura · ajustable', resistance: 10000, pins: passivePins },
+  { kind: 'PTC', name: 'Termistor PTC', spec: 'Resistencia equivalente según temperatura · ajustable', resistance: 1000, pins: passivePins },
+  { kind: 'INDUCTOR', name: 'Inductor / bobina', spec: 'Inductancia y resistencia del devanado ajustables', inductance: 0.01, resistance: 10, pins: passivePins },
+  { kind: 'ELECTROLYTIC_CAPACITOR', name: 'Capacitor electrolítico', spec: 'Polarizado · circuito abierto en DC estable', capacitance: DEFAULT_CAPACITANCE, pins: [
+    { id: 'terminal1', label: 'Positivo', shortLabel: '+', side: 'left' },
+    { id: 'terminal2', label: 'Negativo', shortLabel: '−', side: 'right' },
+  ] },
+];
+const pin = (id: PinId, label: string, shortLabel: string, side: PinSide, offset?: number): PinDefinition =>
+  ({ id, label, shortLabel, side, offset });
+const bjtPins = [pin('base','Base','B','left'),pin('collector','Colector','C','top'),pin('emitter','Emisor','E','bottom')];
+const mosPins = [pin('gate','Compuerta','G','left'),pin('drain','Drenador','D','top'),pin('source','Fuente','S','bottom')];
+const voltagePins = [pin('positive','Salida positiva','+','left'),pin('negative','Retorno','−','right')];
+export const TEMPORAL_COMPONENTS: ComponentDefinition[] = [
+  { kind:'TIMER_555', name:'NE555 / LM555', spec:'Temporizador DIP-8 · astable y monoestable', pins:[
+    pin('ground','1 · Tierra','1 GND','left',.14),
+    pin('trigger','2 · Disparo','2 TRIG','left',.38),
+    pin('output','3 · Salida','3 OUT','left',.62),
+    pin('reset','4 · Reinicio','4 RST','left',.86),
+    pin('vcc','8 · Alimentación','8 VCC','right',.14),
+    pin('discharge','7 · Descarga','7 DIS','right',.38),
+    pin('threshold','6 · Umbral','6 THR','right',.62),
+    pin('control','5 · Control','5 CV','right',.86),
+  ] },
+  { kind:'AC_SOURCE', name:'Fuente AC', spec:'Onda senoidal · voltaje RMS y frecuencia', voltage:24, frequency:60, pins:voltagePins },
+  { kind:'PULSE_SOURCE', name:'Generador de pulsos', spec:'Señal cuadrada · amplitud, Hz y ciclo útil', voltage:5, frequency:1, dutyCycle:50, pins:voltagePins },
+  { kind:'DIAC', name:'DIAC DB3', spec:'Disparo bidireccional · ruptura ajustable', breakover:32, holdingCurrent:0.002, pins:passivePins },
+  { kind:'TRIAC', name:'TRIAC', spec:'Conmutación AC · enclavamiento hasta cruce por cero', gateCurrent:0.005, holdingCurrent:0.005, pins:[pin('gate','Gate','G','left'),pin('mt2','Terminal principal 2','MT2','top'),pin('mt1','Terminal principal 1','MT1','bottom')] },
+  { kind:'SCR', name:'SCR / Tiristor', spec:'Rectificador controlado · enclavamiento', gateCurrent:0.005, holdingCurrent:0.005, pins:[pin('gate','Compuerta','G','left'),pin('anode','Ánodo','A','top'),pin('cathode','Cátodo','K','bottom')] },
+  { kind:'BC547', name:'BC547 · NPN', spec:'Transistor de señal · ganancia ajustable', gain:200, pins:bjtPins },
+  { kind:'TIP41C', name:'TIP41C · NPN', spec:'Transistor de potencia · modelo educativo', gain:40, pins:bjtPins },
+  { kind:'BC557', name:'BC557 · PNP', spec:'Transistor de señal PNP', gain:200, pins:bjtPins },
+  { kind:'TIP42C', name:'TIP42C · PNP', spec:'Transistor de potencia PNP', gain:40, pins:bjtPins },
+  { kind:'NMOS', name:'MOSFET canal N', spec:'Compuerta aislada · umbral ajustable', thresholdVoltage:2.5, resistance:0.1, pins:mosPins },
+  { kind:'PMOS', name:'MOSFET canal P', spec:'Conmutador de lado alto · umbral ajustable', thresholdVoltage:2.5, resistance:0.1, pins:mosPins },
+  { kind:'LAMP', name:'Bombilla / lámpara', spec:'Carga resistiva nominal · brillo proporcional a potencia', voltage:12, ratedPower:5, pins:passivePins },
+  { kind:'LED_STRIP', name:'Módulo LED 12 V', spec:'Tira LED resistiva equivalente · color ajustable', voltage:12, resistance:100, pins:diodePins },
+  { kind:'BRIDGE_RECTIFIER', name:'Puente rectificador', spec:'Cuatro diodos · rectificación de onda completa', pins:[pin('ac1','Entrada AC 1','~1','left',.3),pin('ac2','Entrada AC 2','~2','left',.7),pin('positive','Salida positiva','+','right',.3),pin('negative','Salida negativa','−','right',.7)] },
+  { kind:'LM358', name:'LM358 (1 canal)', spec:'Amplificador operacional idealizado · alimentación simple o doble', gain:10000, pins:[pin('inputPlus','Entrada no inversora','IN+','left',.3),pin('inputMinus','Entrada inversora','IN−','left',.7),pin('vcc','Alimentación positiva','V+','top'),pin('ground','Alimentación negativa','V−','bottom'),pin('output','Salida','OUT','right')] },
+  { kind:'RELAY', name:'Relé SPDT', spec:'Bobina DC · contactos COM, NO y NC', voltage:12, resistance:400, pins:[pin('coilPlus','Bobina positiva','C+','left',.3),pin('coilMinus','Bobina negativa','C−','left',.7),pin('common','Común','COM','right',.2),pin('normallyOpen','Normalmente abierto','NO','right',.5),pin('normallyClosed','Normalmente cerrado','NC','right',.8)] },
+];
+COMPONENT_CATALOG.push(...EXTRA_COMPONENTS, ...TEMPORAL_COMPONENTS);
+export const TEMPORAL_KINDS = new Set(TEMPORAL_COMPONENTS.map(c=>c.kind));
+export function modelCategory(kind: ComponentKind) {
+  if (['BATTERY','POWER_SUPPLY','AC_SOURCE','PULSE_SOURCE','GROUND'].includes(kind)) return 'Fuentes';
+  if (['RESISTOR','POTENTIOMETER','CAPACITOR','ELECTROLYTIC_CAPACITOR','INDUCTOR'].includes(kind)) return 'Pasivos';
+  if (['LED','LED_STRIP','LAMP','BUZZER'].includes(kind)) return 'Salidas';
+  if (['LDR','NTC','PTC','WATER_GLASS'].includes(kind)) return 'Sensores';
+  if (['TIMER_555','LM358'].includes(kind)) return 'Integrados';
+  if (['SWITCH','RELAY'].includes(kind)) return 'Mandos';
+  return 'Semiconductores';
+}
+
+export function isDiodeKind(kind: ComponentKind) {
+  return kind === 'LED' || kind === 'DIODE' || kind === 'SCHOTTKY' || kind === 'ZENER';
+}
+export function isExtraResistive(kind: ComponentKind | undefined) {
+  return kind === 'LDR' || kind === 'NTC' || kind === 'PTC' || kind === 'INDUCTOR';
+}
+/** Modelos educativos: LDR logarítmica, NTC B=3950 K, PTC resistivo lineal. */
+export function effectiveResistance(data: CircuitNode['data']): number {
+  const base = data.resistance ?? COMPONENT_BY_KIND[data.kind].resistance ?? DEFAULT_RESISTANCE;
+  if (data.kind === 'LDR') {
+    const light = Math.max(0, Math.min(100, data.lightLevel ?? 50));
+    return base * 10 ** (2 - light / 25);
+  }
+  const temp = Math.max(0, Math.min(100, data.temperature ?? 25));
+  if (data.kind === 'NTC') return base * Math.exp(3950 * (1 / (temp + 273.15) - 1 / 298.15));
+  if (data.kind === 'PTC') return base * (1 + 0.00385 * (temp - 25));
+  return base;
+}
+export function isCapacitorKind(kind: ComponentKind | undefined) {
+  return kind === 'CAPACITOR' || kind === 'ELECTROLYTIC_CAPACITOR';
+}
+
 export const COMPONENT_BY_KIND = Object.fromEntries(
   COMPONENT_CATALOG.map((component) => [component.kind, component]),
 ) as Record<ComponentKind, ComponentDefinition>;
@@ -239,7 +345,7 @@ export const COMPONENT_BY_KIND = Object.fromEntries(
 export const COMPONENT_MIME = 'application/electrosim-component';
 
 export function isComponentKind(value: string): value is ComponentKind {
-  return value in COMPONENT_BY_KIND;
+  return Object.hasOwn(COMPONENT_BY_KIND, value);
 }
 
 export function findPin(node: { data: { kind: ComponentKind } }, pinId: string | null | undefined) {

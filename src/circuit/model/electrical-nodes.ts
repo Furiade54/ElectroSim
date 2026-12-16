@@ -69,5 +69,10 @@ export function buildElectricalNodes(
     }
   }
 
+  const grounds = nodes.filter((node) => node.data.kind === 'GROUND');
+  for (const ground of grounds.slice(1)) {
+    union(pinKey(grounds[0].id, 'ground'), pinKey(ground.id, 'ground'));
+  }
+
   return (nodeId: string, pinId: string) => find(pinKey(nodeId, pinId));
 }

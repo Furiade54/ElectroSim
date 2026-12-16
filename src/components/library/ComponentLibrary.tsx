@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
+import { useReactFlow } from '@xyflow/react';
 import { Search, X } from 'lucide-react';
-import { COMPONENT_BY_KIND, COMPONENT_CATALOG, COMPONENT_MIME } from '../../circuit/catalog';
+import { COMPONENT_BY_KIND, COMPONENT_CATALOG, COMPONENT_MIME, modelCategory } from '../../circuit/catalog';
 import type { ComponentKind } from '../../types';
 import { useEditorStore } from '../../store/editor-store';
 import { COMPONENT_SYMBOLS } from './component-symbols';
@@ -46,6 +47,7 @@ export function ComponentLibrary({
   onComponentAdded,
 }: ComponentLibraryProps = {}) {
   const addComponent = useEditorStore((state) => state.addComponent);
+  const { screenToFlowPosition, fitBounds } = useReactFlow();
   const nodes = useEditorStore((state) => state.nodes);
   const setDraggingComponent = useEditorStore((state) => state.setDraggingComponent);
   const requestDropAtScreen = useEditorStore((state) => state.requestDropAtScreen);
@@ -65,11 +67,13 @@ export function ComponentLibrary({
   const onInteractRef = useRef(onInteract);
   const [ghost, setGhost] = useState<GhostState | null>(null);
   const [query, setQuery] = useState('');
+  const [category,setCategory]=useState('Todas');
 
   const normalizedQuery = normalizeText(query.trim());
   const visibleComponents = normalizedQuery
-    ? COMPONENT_CATALOG.filter(({ name }) => normalizeText(name).includes(normalizedQuery))
+    ? COMPONENT_CATALOG.filter(({ name, spec, kind }) => normalizeText(`${name} ${spec} ${kind}`).includes(normalizedQuery))
     : COMPONENT_CATALOG;
+  const filtered = visibleComponents.filter(c=>category==='Todas'||modelCategory(c.kind)===category);
 
   useEffect(() => {
     onInteractRef.current = onInteract;
@@ -77,11 +81,37 @@ export function ComponentLibrary({
 
   const addAtCanvas = (kind: ComponentKind) => {
     if (draggingHtml5.current) return;
-    const index = nodes.length;
-    addComponent(kind, {
-      x: 80 + (index % 3) * 180,
-      y: 60 + Math.floor(index / 3) * 150,
-    });
+    onInteract?.();
+    const canvas = document.querySelector<HTMLElement>('[data-canvas-drop]');
+    if (canvas) {
+      const rect = canvas.getBoundingClientRect();
+      const center = screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+      const tl = screenToFlowPosition({ x: rect.left + 14, y: rect.top + 45 });
+      const br = screenToFlowPosition({ x: rect.right - 14, y: rect.bottom - 45 });
+      // Colocación sin solapar otros componentes, en coordenadas del circuito.
+      const w = COMPONENT_BY_KIND[kind].pins.length>=5?208:128, h = COMPONENT_BY_KIND[kind].pins.length>=5?152:126, gap = 24;
+      const free = (x: number, y: number) => nodes.every(n =>
+        x + w + gap <= n.position.x || x >= n.position.x + (n.measured?.width ?? w) + gap ||
+        y + h + gap <= n.position.y || y >= n.position.y + (n.measured?.height ?? h) + gap);
+      const candidates: {x:number;y:number}[] = [{ x: center.x - w / 2, y: center.y - h / 2 }];
+      for (let y = tl.y; y + h <= br.y; y += h + gap)
+        for (let x = tl.x; x + w <= br.x; x += w + gap) candidates.push({x,y});
+      const position = candidates.find(({x,y}) => x >= tl.x && y >= tl.y && x+w <= br.x && y+h <= br.y && free(x,y));
+      if (position || nodes.length === 0) {
+        addComponent(kind, position ?? candidates[0]);
+      } else {
+        // Si no hay sitio visible, amplía el encuadre una vez para incluir el nuevo elemento.
+        const x = Math.max(...nodes.map(n => n.position.x + (n.measured?.width ?? w))) + gap;
+        const y = Math.min(...nodes.map(n => n.position.y));
+        addComponent(kind, {x,y});
+        const minX = Math.min(...nodes.map(n => n.position.x), x);
+        const minY = Math.min(...nodes.map(n => n.position.y), y);
+        const maxY = Math.max(...nodes.map(n => n.position.y + (n.measured?.height ?? h)), y+h);
+        void fitBounds({x:minX,y:minY,width:x+w-minX,height:maxY-minY},{padding:"12%",duration:200});
+      }
+    } else {
+      addComponent(kind, { x: 80 + (nodes.length % 3) * 180, y: 60 + Math.floor(nodes.length / 3) * 150 });
+    }
     onComponentAdded?.();
   };
 
@@ -123,7 +153,11 @@ export function ComponentLibrary({
       current.lastY = touch.clientY;
 
       if (!current.dragging) {
-        if (Math.hypot(touch.clientX - current.startX, touch.clientY - current.startY) < 8) {
+        const dx = touch.clientX - current.startX;
+        const dy = touch.clientY - current.startY;
+        if (Math.hypot(dx, dy) < 9) return;
+        if (Math.abs(dy) > Math.abs(dx)) {
+          touchState.current = null; // allow normal vertical scrolling of the library
           return;
         }
         current.dragging = true;
@@ -271,15 +305,15 @@ export function ComponentLibrary({
       {compact ? (
         <div className="border-b border-slate-800 px-1 py-2">
           <p className="text-center text-[9px] font-semibold uppercase tracking-wider text-slate-500">
-            Arrastra →
+            Toca o arrastra →
           </p>
-          <div className="relative mt-1.5">
+          <div className="electro-compact-search relative mt-1.5">
             <Search className="pointer-events-none absolute left-1 top-1/2 size-3 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar"
+              placeholder="..."
               aria-label="Buscar componente por nombre"
               className="w-full rounded border border-slate-800 bg-slate-950 py-1 pl-5 pr-1 text-[9px] text-slate-200 outline-none transition placeholder:text-slate-600 focus:border-emerald-500/50"
             />
@@ -312,16 +346,22 @@ export function ComponentLibrary({
             )}
           </div>
           <p className="mt-1 text-[10px] text-slate-600">
-            {visibleComponents.length} de {COMPONENT_CATALOG.length} componentes
+            {filtered.length} de {COMPONENT_CATALOG.length} componentes
           </p>
         </div>
       )}
 
+      <div className="shrink-0 border-b border-slate-800 px-1.5 py-1.5">
+        <select aria-label="Categoría de componentes" value={category} onChange={e=>setCategory(e.target.value)}
+          className="w-full rounded border border-slate-700 bg-slate-950 px-1 py-1 text-[10px] text-slate-300">
+          {['Todas','Fuentes','Pasivos','Semiconductores','Integrados','Mandos','Sensores','Salidas'].map(c=><option key={c}>{c}</option>)}
+        </select>
+      </div>
       <div
         ref={listRef}
         className={`flex-1 overflow-y-auto ${compact ? 'space-y-1 p-1' : 'space-y-2 p-3'}`}
       >
-        {visibleComponents.map(({ kind, name, spec }) => {
+        {filtered.map(({ kind, name, spec }) => {
           const Symbol = COMPONENT_SYMBOLS[kind];
           return (
             <div
@@ -375,7 +415,7 @@ export function ComponentLibrary({
                 <p
                   className={
                     compact
-                      ? 'text-[8px] font-medium leading-tight text-slate-300'
+                      ? 'text-[10px] font-medium leading-tight text-slate-300'
                       : 'truncate text-xs font-medium text-slate-200'
                   }
                 >
@@ -389,7 +429,7 @@ export function ComponentLibrary({
           );
         })}
 
-        {visibleComponents.length === 0 && (
+        {filtered.length === 0 && (
           <p className="px-2 py-6 text-center text-[11px] leading-relaxed text-slate-500">
             Sin resultados para «{query.trim()}».
           </p>
